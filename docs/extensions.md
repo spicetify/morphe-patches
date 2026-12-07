@@ -212,8 +212,9 @@ toast per 3 seconds.
 
 - **Permission.** A call without it is refused.
 - **Tap.** Calls marked "tap" work only after the user tapped your menu item, settings button or
-  sheet row. A tap allows one sheet, one open, one copy and one play, for 10 minutes. So no music
-  starts and nothing pops up on its own.
+  sheet row. A tap allows one sheet, one open, one copy and one play, for 10 minutes, and only
+  while Spotify is on screen. So no music starts and no sheet, link or copy happens on its own.
+  Toasts and status lines need no tap.
 - **Ads.** Every player call is refused while an ad plays, and before the first state arrives.
 - **Guard.** 5 player calls in 10 seconds.
 - **URIs.** Only track, album, artist, playlist, show, episode, chapter, clip and local URIs cross,

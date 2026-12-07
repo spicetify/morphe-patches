@@ -47,6 +47,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowToast;
@@ -206,6 +207,7 @@ public class JsApiTest {
 
     @Test
     public void playNeedsATapAndOneTapAllowsOnePlay() throws Exception {
+        onScreen();
         start("player.control", "");
         state("spotify:track:a", "uid-1");
         assertTrue(error("player.play", "spotify:album:b").contains("after a tap"));
@@ -226,6 +228,7 @@ public class JsApiTest {
 
     @Test
     public void playOrderSendsTheOrderAndTakesPlayableItemsOnly() throws Exception {
+        onScreen();
         start("player.control", "");
         state("spotify:track:a", "uid-1");
         api.tapped("ext");
@@ -511,6 +514,7 @@ public class JsApiTest {
 
     @Test
     public void copiesAfterATap() throws Exception {
+        onScreen();
         start("", "");
         assertTrue(error("ui.copy", "x").contains("after a tap"));
         api.tapped("ext");
@@ -520,6 +524,25 @@ public class JsApiTest {
 
         ClipboardManager clipboard = context.getSystemService(ClipboardManager.class);
         assertEquals("copied text", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void copyAndPlayNeedSpotifyOnScreen() throws Exception {
+        ActivityController<Activity> screen = onScreen();
+        start("player.control", "");
+        state("spotify:track:a", "uid-1");
+        api.tapped("ext");
+        screen.pause();
+
+        assertTrue(error("ui.copy", "x").contains("on screen"));
+        assertTrue(error("player.play", "spotify:album:b").contains("on screen"));
+        assertTrue(error("player.playOrder", "spotify:album:b", new JSONArray().put("spotify:track:a"))
+                .contains("on screen"));
+
+        screen.resume();
+        ok("ui.copy", "x"); // the tap still holds
+        call("player.play", "spotify:album:b");
+        assertEquals(PLAY, request().uri);
     }
 
     @Test
@@ -609,6 +632,11 @@ public class JsApiTest {
     }
 
     // ---- Harness ----
+
+    private ActivityController<Activity> onScreen() {
+        ActivityTracker.install(context);
+        return Robolectric.buildActivity(Activity.class).setup();
+    }
 
     /** Installs "Skip short" as {@code ext} with {@code permissions} and {@code hosts}, space separated, and starts it. */
     private void start(String permissions, String hosts) throws Exception {

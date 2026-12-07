@@ -31,7 +31,8 @@ import org.json.JSONObject;
 
 /**
  * What a community extension's calls do, and the rules they follow: permissions from its saved grant,
- * calls only after a tap, no player calls during ads, rate limits, and only item URIs crossing. A script
+ * calls only after a tap and with Spotify on screen, no player calls during ads, rate limits, and only item
+ * URIs crossing. A script
  * can post anything its prelude can, so every rule is enforced here.
  * <p>
  * Everything runs on the thread of the handler it's given, the sandbox's "Spicetify JS" thread; bridge
@@ -306,6 +307,7 @@ final class JsApi {
         String uri = item(args.opt(0));
         String skipTo = args.isNull(1) ? null : item(args.opt(1));
         allowed(session, Use.PLAY);
+        activity();
         guard(session);
         session.uses.remove(Use.PLAY);
         command(Esperanto.playContext(uri, skipTo), reply);
@@ -325,6 +327,7 @@ final class JsApi {
             uris.add(uri);
         }
         allowed(session, Use.PLAY);
+        activity();
         guard(session);
         session.uses.remove(Use.PLAY);
         command(Esperanto.playOrder(context, uris), reply);
@@ -645,6 +648,7 @@ final class JsApi {
     private void copy(Session session, JSONArray args, Reply reply) throws Refused {
         allowed(session, Use.COPY);
         String text = string(args.opt(0), 10_000, "the text");
+        activity();
         session.uses.remove(Use.COPY);
         show(() -> {
             context.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(session.name, text));
