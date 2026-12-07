@@ -104,7 +104,7 @@ public class JsInstallsTest {
         assertEquals(Collections.singleton("player.read"), waiting.grant.permissions);
 
         JsInstalls reloaded = JsInstalls.of(context);
-        reloaded.approve(waiting);
+        reloaded.approve(waiting, reloaded.pending(waiting));
         assertFalse(reloaded.needsApproval(waiting));
         JsInstalls.Installed updated = restart().get(ID);
         assertEquals("2.0.0", updated.manifest.version);
@@ -117,10 +117,11 @@ public class JsInstallsTest {
         publish(source, manifest("2.0.0").put("hosts", new JSONArray().put("a.com")), "// v2");
         JsInstalls installs = JsInstalls.of(context);
         installs.update(Collections.singletonList(ID));
-        installs.approve(installs.get(ID));
+        JsManifest shown = installs.pending(installs.get(ID));
         publish(source, manifest("3.0.0").put("hosts", new JSONArray().put("a.com").put("b.com")), "// v3");
-
         installs.update(Collections.singletonList(ID));
+
+        installs.approve(installs.get(ID), shown); // the sheet showed 2.0.0 while 3.0.0 arrived
 
         assertTrue(installs.needsApproval(installs.get(ID)));
         assertEquals("1.0.0", restart().get(ID).manifest.version);
@@ -160,10 +161,10 @@ public class JsInstallsTest {
 
     @Test
     public void anEntryGoneFromTheRegistryRevokesTheCodeAndKeepsWhatItStored() throws Exception {
-        install();
+        JsInstalls.Installed installed = install();
         JsInstalls installs = JsInstalls.of(context);
-        installs.store(ID, "kept", "value");
-        installs.flush(ID);
+        installs.store(installed, "kept", "value");
+        installs.flush(installed);
         list();
 
         List<JsInstalls.Installed> revoked = installs.checkRegistry();
@@ -171,14 +172,18 @@ public class JsInstallsTest {
         assertEquals(1, revoked.size());
         assertNull(installs.get(ID));
         File dir = new File(context.getFilesDir(), "spicetify_js/" + ID);
-        assertEquals(Collections.singletonList("data.json"), Arrays.asList(dir.list()));
+        assertEquals(Collections.singletonList("data-someone~skip-short.json"), Arrays.asList(dir.list()));
         assertNull(restart().get(ID));
-        assertEquals("a reinstall finds it", "value", JsInstalls.of(context).stored(ID, "kept"));
+        list(source.toJson());
+        JsInstalls.of(context).checkRegistry();
+        assertEquals("a reinstall finds it", "value", JsInstalls.of(context).stored(install(), "kept"));
     }
 
     @Test
     public void anEntryThatMovedIsRevoked() throws Exception {
         for (String[] moved : new String[][] {{"repo", "other/skip-short"}, {"branch", "dev"}, {"dir", "sub"}}) {
+            list(source.toJson());
+            JsInstalls.of(context).checkRegistry();
             install();
             JSONObject entry = source.toJson().put(moved[0], moved[1]);
             list(entry);
@@ -211,12 +216,50 @@ public class JsInstallsTest {
 
     @Test
     public void aStartRevokesWhatTheCachedRegistryDoesntList() throws Exception {
-        list();
-        JsInstalls.of(context).checkRegistry();
         install();
+        // As when Spotify died after saving a fetched registry and before removing what it dropped.
+        java.nio.file.Files.write(new File(context.getFilesDir(), "spicetify_js/registry.json").toPath(),
+                "{\"fetchedAt\":1,\"entries\":[]}".getBytes(UTF_8));
 
         assertEquals(1, restart().revokeFromCache().size());
         assertNull(JsInstalls.of(context).get(ID));
+    }
+
+    @Test
+    public void anEntryTheLatestRegistryDroppedCantBeInstalled() throws Exception {
+        JsInstalls.Bundle bundle = JsInstalls.download(source); // listed when the row was shown
+        list();
+        JsInstalls.of(context).checkRegistry();
+
+        try {
+            JsInstalls.of(context).install(bundle);
+            fail("it's gone from the registry");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("no longer listed"));
+        }
+        assertNull(JsInstalls.of(context).get(ID));
+    }
+
+    @Test
+    public void anotherRepositoryUnderAReusedIdDoesntSeeWhatWasStored() throws Exception {
+        JsInstalls.Installed first = install();
+        JsInstalls installs = JsInstalls.of(context);
+        installs.store(first, "secret", "theirs");
+        installs.flush(first);
+        JsManifest.Source other = entry(ID, "someone-else/skip-short");
+        publish(other, manifest("1.0.0"), "//");
+        list(other.toJson());
+        installs.checkRegistry();
+
+        JsInstalls.Installed second = installs.install(JsInstalls.download(other));
+
+        assertNull(installs.stored(second, "secret"));
+        JsManifest.Source renamedCase = entry(ID, "Someone/Skip-Short");
+        publish(renamedCase, manifest("1.0.0"), "//");
+        list(renamedCase.toJson());
+        installs.checkRegistry();
+        assertEquals("GitHub's names don't differ by case", "theirs",
+                installs.stored(installs.install(JsInstalls.download(renamedCase)), "secret"));
     }
 
     @Test
@@ -244,16 +287,17 @@ public class JsInstallsTest {
         JsManifest.Source test = JsManifest.unlisted("author/tools");
         publish(test, manifest("0.1"), "// test");
         JsInstalls installs = JsInstalls.of(context);
-        installs.install(JsInstalls.download(test));
-        installs.store("test", "k", 1);
-        installs.flush("test");
+        JsInstalls.Installed installed = installs.install(JsInstalls.download(test));
+        installs.store(installed, "k", 1);
+        installs.flush(installed);
         list();
 
         assertTrue(installs.checkRegistry().isEmpty());
         installs.update(Collections.singletonList("test"));
 
         assertNull(restart().get("test"));
-        assertNull(JsInstalls.of(context).stored("test", "k"));
+        assertNull("deleted at the restart", JsInstalls.of(context).stored(
+                JsInstalls.of(context).install(JsInstalls.download(test)), "k"));
     }
 
     @Test
@@ -263,39 +307,39 @@ public class JsInstallsTest {
         publish(first, manifest("1"), "// one");
         publish(second, manifest("1"), "// two");
         JsInstalls installs = JsInstalls.of(context);
-        installs.install(JsInstalls.download(first));
-        installs.store("test", "secret", "of one");
-        installs.flush("test");
-        installs.install(JsInstalls.download(first));
-        assertEquals("of one", installs.stored("test", "secret"));
+        JsInstalls.Installed one = installs.install(JsInstalls.download(first));
+        installs.store(one, "secret", "of one");
+        installs.flush(one);
+        assertEquals("of one", installs.stored(installs.install(JsInstalls.download(first)), "secret"));
 
-        installs.install(JsInstalls.download(second));
-
-        assertNull(installs.stored("test", "secret"));
+        assertNull(installs.stored(installs.install(JsInstalls.download(second)), "secret"));
     }
 
     @Test
     public void storageHoldsFiveMiBPerExtension() throws Exception {
+        JsInstalls.Installed installed = install();
         JsInstalls installs = JsInstalls.of(context);
         String megabyte = "x".repeat(1024 * 1024 - 20);
-        for (int i = 0; i < 5; i++) installs.store(ID, "k" + i, megabyte);
+        for (int i = 0; i < 5; i++) installs.store(installed, "k" + i, megabyte);
 
         try {
-            installs.store(ID, "more", megabyte);
+            installs.store(installed, "more", megabyte);
             fail("over 5 MiB");
         } catch (IOException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("5 MiB"));
         }
-        installs.store(ID, "k0", megabyte); // replacing doesn't count twice
-        installs.store(ID, "k1", null);
-        installs.store(ID, "more", new JSONObject().put("nested", new JSONArray().put(1)));
-        installs.flush(ID);
+        installs.store(installed, "k0", megabyte); // replacing doesn't count twice
+        installs.store(installed, "k1", null);
+        installs.store(installed, "more", new JSONObject().put("nested", new JSONArray().put(1).put("two")));
+        installs.store(installed, "text", "{\"not\": \"parsed\"}");
+        installs.flush(installed);
 
         JsInstalls reloaded = restart();
-        assertNull(reloaded.stored(ID, "k1"));
-        assertEquals(megabyte, reloaded.stored(ID, "k0"));
-        assertEquals("{\"nested\":[1]}", reloaded.stored(ID, "more").toString());
-        assertNull(reloaded.stored("other", "k0"));
+        JsInstalls.Installed again = reloaded.get(ID);
+        assertNull(reloaded.stored(again, "k1"));
+        assertEquals(megabyte, reloaded.stored(again, "k0"));
+        assertEquals("{\"nested\":[1,\"two\"]}", reloaded.stored(again, "more").toString());
+        assertEquals("{\"not\": \"parsed\"}", reloaded.stored(again, "text"));
     }
 
     @Test

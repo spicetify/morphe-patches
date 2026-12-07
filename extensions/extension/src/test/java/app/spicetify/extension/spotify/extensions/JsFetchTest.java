@@ -133,7 +133,33 @@ public class JsFetchTest {
         answer("https://api.example.com/streamed", 200, "x".repeat(JsFetch.MAX_BYTES + 1));
 
         refused("https://api.example.com/declared", HOSTS, "4 MiB");
-        refused("https://api.example.com/streamed", HOSTS, "Too large");
+        refused("https://api.example.com/streamed", HOSTS, "4 MiB");
+    }
+
+    @Test
+    public void aBinaryAnswerIsRefused() throws Exception {
+        answer("https://api.example.com/zeros", 200, "\0".repeat(64 * 1024 + 1));
+        answer("https://api.example.com/lines", 200, "a\n\r\t".repeat(100_000));
+
+        refused("https://api.example.com/zeros", HOSTS, "isn't text");
+        assertEquals(400_000, JsFetch.get("https://api.example.com/lines", HOSTS).text.length());
+    }
+
+    @Test
+    public void onlyItsOwnRefusalsAreRefused() {
+        answers.put("https://api.example.com/", null); // the fake throws as the network would
+        try {
+            JsFetch.get("https://api.example.com/", HOSTS);
+            fail();
+        } catch (IOException expected) {
+            assertFalse("a network failure's words stay out of scripts", expected instanceof JsFetch.Refused);
+        }
+        try {
+            JsFetch.get("https://evil.com/", HOSTS);
+            fail();
+        } catch (IOException expected) {
+            assertTrue(expected instanceof JsFetch.Refused);
+        }
     }
 
     @Test

@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,11 +29,13 @@ import java.util.function.LongSupplier;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /**
  * The community extensions on this phone, under {@code files/spicetify_js}: {@code registry.json} (the
  * cached registry, the listed manifests and when it was fetched) and one folder per installed extension
- * with its manifest, script, state (source, grant, settings), storage and pending update.
+ * with its manifest, script, state (source, grant, settings), pending update and storage. Storage is kept
+ * per repository, so another one later listed under the same id starts empty.
  * <p>
  * Writes go to a temporary file and are renamed. Methods lock this; downloads happen outside it.
  */
@@ -99,10 +102,9 @@ public final class JsInstalls {
         }
     }
 
-    /** One extension's storage: values with the bytes each takes. */
+    /** One storage file: each value as JSON text, which takes far less memory than the objects it stands for. */
     private static final class Store {
-        final Map<String, Object> values = new LinkedHashMap<>();
-        final Map<String, Integer> sizes = new HashMap<>();
+        final Map<String, String> values = new LinkedHashMap<>();
         long size;
         boolean dirty;
     }
@@ -111,7 +113,7 @@ public final class JsInstalls {
     public final List<String> notices = new CopyOnWriteArrayList<>();
     private final File root;
     private final Map<String, Installed> installed = new TreeMap<>();
-    private final Map<String, Store> stores = new HashMap<>();
+    private final Map<File, Store> stores = new HashMap<>();
     /** When a check was last tried, so a failing one isn't tried again right away. */
     private long attempted;
 
@@ -152,14 +154,17 @@ public final class JsInstalls {
     /** Installs {@code bundle} with what it asks for, which the user just turned on. */
     public synchronized Installed install(Bundle bundle) throws IOException {
         String id = bundle.source.id;
+        if (!JsManifest.TEST.equals(id)) {
+            // A row listed before the latest check can outlive its entry.
+            Map<String, JsManifest.Source> registry = cachedRegistry();
+            JsManifest.Source listed = registry == null ? null : registry.get(id);
+            if (registry != null && (listed == null || !listed.sameFiles(bundle.source))) {
+                throw new IOException("It's no longer listed");
+            }
+        }
         Installed previous = installed.get(id);
         boolean same = previous != null && previous.source.sameFiles(bundle.source);
         File dir = dir(id);
-        // An unlisted extension from somewhere else starts empty: the test slot isn't one extension.
-        if (JsManifest.TEST.equals(id) && !same) {
-            delete(dir);
-            stores.remove(id);
-        }
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Couldn't create " + dir);
         new File(dir, "manifest.json.pending").delete();
         new File(dir, "script.js.pending").delete();
@@ -199,10 +204,13 @@ public final class JsInstalls {
         return needsApproval(extension) ? extension.pending : null;
     }
 
-    /** The user allows what the pending update asks for; it applies at the next start. */
-    public synchronized void approve(Installed extension) throws IOException {
-        if (extension.pending == null || installed.get(extension.source.id) != extension) return;
-        extension.approved = JsManifest.Grant.of(extension.pending);
+    /**
+     * The user allows what {@code shown}, the update on screen, asks for: a newer one that asks for more
+     * still waits. It applies at the next start.
+     */
+    public synchronized void approve(Installed extension, JsManifest shown) throws IOException {
+        if (installed.get(extension.source.id) != extension) return;
+        extension.approved = JsManifest.Grant.of(shown);
         save(extension);
     }
 
@@ -376,75 +384,93 @@ public final class JsInstalls {
         if (installed.get(extension.source.id) == extension) save(extension);
     }
 
-    /** What {@code id} stored under {@code key}, or null. */
-    synchronized Object stored(String id, String key) {
-        return store(id).values.get(key);
+    /** What {@code extension} stored under {@code key}, or null. */
+    synchronized Object stored(Installed extension, String key) {
+        String text = store(extension).values.get(key);
+        if (text == null) return null;
+        try {
+            return new JSONTokener(text).nextValue();
+        } catch (JSONException | StackOverflowError e) {
+            Log.w("Spicetify", "Couldn't read what " + extension.source.id + " stored", e);
+            return null;
+        }
     }
 
     /** Stores {@code value} under {@code key}, or removes it when null. {@link #flush} writes it to disk. */
-    synchronized void store(String id, String key, Object value) throws IOException {
-        Store store = store(id);
-        int old = store.sizes.containsKey(key) ? store.sizes.get(key) : 0;
+    synchronized void store(Installed extension, String key, Object value) throws IOException {
+        Store store = store(extension);
+        String old = store.values.get(key);
+        long removed = old == null ? 0 : bytes(key, old);
         if (value == null || value == JSONObject.NULL) {
             store.values.remove(key);
-            store.sizes.remove(key);
-            store.size -= old;
+            store.size -= removed;
         } else {
-            int size = size(key, value);
-            if (store.size - old + size > MAX_STORAGE_BYTES) throw new IOException("Its storage is full (5 MiB)");
-            store.values.put(key, value);
-            store.sizes.put(key, size);
-            store.size += size - old;
+            String text = text(value);
+            long added = bytes(key, text);
+            if (store.size - removed + added > MAX_STORAGE_BYTES) throw new IOException("Its storage is full (5 MiB)");
+            store.values.put(key, text);
+            store.size += added - removed;
         }
         store.dirty = true;
     }
 
-    /** Writes {@code id}'s storage if it changed. */
-    synchronized void flush(String id) {
-        Store store = stores.get(id);
+    /** Writes {@code extension}'s storage if it changed. */
+    synchronized void flush(Installed extension) {
+        File file = data(extension);
+        Store store = stores.get(file);
         if (store == null || !store.dirty) return;
         try {
             JSONObject data = new JSONObject();
-            for (Map.Entry<String, Object> value : store.values.entrySet()) data.put(value.getKey(), value.getValue());
-            File dir = dir(id);
+            for (Map.Entry<String, String> value : store.values.entrySet()) data.put(value.getKey(), value.getValue());
+            File dir = file.getParentFile();
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Couldn't create " + dir);
-            write(new File(dir, "data.json"), data.toString().getBytes(StandardCharsets.UTF_8));
+            write(file, data.toString().getBytes(StandardCharsets.UTF_8));
             store.dirty = false;
         } catch (IOException | JSONException e) {
-            Log.w("Spicetify", "Couldn't save what " + id + " stored", e);
+            Log.w("Spicetify", "Couldn't save what " + extension.source.id + " stored", e);
         }
     }
 
-    private Store store(String id) {
-        Store store = stores.get(id);
+    private Store store(Installed extension) {
+        File file = data(extension);
+        Store store = stores.get(file);
         if (store != null) return store;
         store = new Store();
-        File data = new File(dir(id), "data.json");
-        if (data.isFile()) {
+        if (file.isFile()) {
             try {
-                JSONObject saved = new JSONObject(new String(read(data), StandardCharsets.UTF_8));
+                JSONObject saved = new JSONObject(new String(read(file), StandardCharsets.UTF_8));
                 for (Iterator<String> keys = saved.keys(); keys.hasNext(); ) {
                     String key = keys.next();
-                    int size = size(key, saved.get(key));
-                    store.values.put(key, saved.get(key));
-                    store.sizes.put(key, size);
-                    store.size += size;
+                    String text = saved.getString(key);
+                    store.values.put(key, text);
+                    store.size += bytes(key, text);
                 }
             } catch (IOException | JSONException e) {
-                Log.w("Spicetify", "Couldn't read what " + id + " stored", e);
+                Log.w("Spicetify", "Couldn't read what " + extension.source.id + " stored", e);
             }
         }
-        stores.put(id, store);
+        stores.put(file, store);
         return store;
     }
 
-    /** The bytes {@code key} and its value take in data.json, about. */
-    private static int size(String key, Object value) throws IOException {
+    private File data(Installed extension) {
+        // GitHub's names don't differ by case, and ~ can't be in one.
+        return new File(dir(extension.source.id),
+                "data-" + extension.source.repo.toLowerCase(Locale.ROOT).replace('/', '~') + ".json");
+    }
+
+    /** A value as JSON text. */
+    private static String text(Object value) throws IOException {
         try {
-            return new JSONObject().put(key, value).toString().getBytes(StandardCharsets.UTF_8).length;
-        } catch (JSONException | StackOverflowError e) {
+            String array = new JSONArray().put(value).toString();
+            return array.substring(1, array.length() - 1);
+        } catch (StackOverflowError e) {
             throw new IOException("That value can't be stored");
         }
+    }
+
+    private static long bytes(String key, String text) {
+        return key.getBytes(StandardCharsets.UTF_8).length + text.getBytes(StandardCharsets.UTF_8).length;
     }
 
     // ---- Files ----

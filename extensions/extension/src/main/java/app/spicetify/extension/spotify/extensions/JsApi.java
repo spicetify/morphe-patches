@@ -5,7 +5,6 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -55,8 +54,9 @@ final class JsApi {
     private static final int MAX_ORDER = 10_000;
     private static final long FLUSH_MILLIS = 1_000;
 
+    // A local file's parts are URL encoded, so /, ? and # would only reach a context:// or link address.
     private static final Pattern ITEM = Pattern.compile("spotify:(track|album|artist|playlist|show|episode|chapter"
-            + "|podcast-chapter|clip):[0-9A-Za-z]{1,64}|spotify:local:[^:\\s]*:[^:\\s]*:[^:\\s]*:[0-9]{1,10}");
+            + "|podcast-chapter|clip):[0-9A-Za-z]{1,64}|spotify:local:[^:\\s/?#]*:[^:\\s/?#]*:[^:\\s/?#]*:[0-9]{1,10}");
     private static final Pattern USER_PLAYLIST = Pattern.compile("spotify:user:[^:]+:playlist:([0-9A-Za-z]{1,64})");
     private static final Pattern PLAYABLE = Pattern.compile(
             "spotify:(track|local|episode|chapter|podcast-chapter|clip):.*");
@@ -164,10 +164,10 @@ final class JsApi {
         Session session = sessions.remove(id);
         if (session == null) return;
         session.stopped = true;
-        main.post(() -> {
+        show(() -> {
             if (session.sheet != null) session.sheet.dismiss();
         });
-        installs.flush(id);
+        installs.flush(session.extension);
         listen();
     }
 
@@ -218,6 +218,8 @@ final class JsApi {
         Object number = message.opt("call");
         if (session == null || !(number instanceof Integer || number instanceof Long)) return;
         String method = message.optString("method");
+        // Replies name it, so a long one can't make a big reply out of every call.
+        if (method.length() > 40) method = method.substring(0, 40);
         Reply reply = new Reply(session, method, ((Number) number).longValue());
         // The prelude keeps to 8; past that, something else is posting.
         if (session.inFlight >= MAX_IN_FLIGHT) {
@@ -231,11 +233,11 @@ final class JsApi {
         JSONArray args = message.optJSONArray("args");
         try {
             dispatch(session, method, args == null ? new JSONArray() : args, reply);
-        } catch (Refused e) {
+        } catch (Refused | JsFetch.Refused e) {
             reply.error(e.getMessage());
         } catch (Throwable e) {
             Log.w("Spicetify", id + "'s " + method + " failed", e);
-            reply.error(String.valueOf(e));
+            reply.error("Failed (" + e.getClass().getSimpleName() + ")");
         }
     }
 
@@ -249,7 +251,7 @@ final class JsApi {
             case "catalog.lookup": lookup(args, reply); break;
             case "storage.get":
                 current(session);
-                reply.ok(installs.stored(session.id, key(args)));
+                reply.ok(installs.stored(session.extension, key(args)));
                 break;
             case "storage.set": store(session, args, reply); break;
             case "ui.toast": toast(session, args, reply); break;
@@ -334,10 +336,10 @@ final class JsApi {
         }));
     }
 
-    private static void taken(byte[] body) throws IOException {
+    private static void taken(byte[] body) throws IOException, Refused {
         int error = Esperanto.parseResult(body);
-        if (error == Esperanto.FORBIDDEN) throw new IOException("Spotify refused it");
-        if (error != Esperanto.OK) throw new IOException("Spotify answered error " + error);
+        if (error == Esperanto.FORBIDDEN) throw new Refused("Spotify refused it");
+        if (error != Esperanto.OK) throw new Refused("Spotify answered error " + error);
     }
 
     private void onState(Esperanto.PlayerState state) {
@@ -405,7 +407,7 @@ final class JsApi {
 
             @Override
             public void failed(String reason) {
-                thread.post(() -> reply.error(reason));
+                thread.post(() -> reply.error(known(reason)));
             }
         });
     }
@@ -435,7 +437,7 @@ final class JsApi {
             if (!page.loading) {
                 reply.ok(tracks(page.length, page.uris));
             } else if (retries == RandomSong.LOADING_RETRIES) {
-                throw new IOException("The playlist is still loading");
+                throw new Refused("The playlist is still loading");
             } else {
                 thread.postDelayed(() -> page(uri, offset, limit, retries + 1, reply), RandomSong.LOADING_RETRY_MILLIS);
             }
@@ -523,14 +525,18 @@ final class JsApi {
         return string(args.opt(0), 100, "the key");
     }
 
-    private void store(Session session, JSONArray args, Reply reply) throws Refused, IOException {
+    private void store(Session session, JSONArray args, Reply reply) throws Refused {
         current(session);
-        installs.store(session.id, key(args), args.opt(1));
+        try {
+            installs.store(session.extension, key(args), args.opt(1));
+        } catch (IOException full) {
+            throw new Refused(full.getMessage());
+        }
         if (!session.flushDue) {
             session.flushDue = true;
             thread.postDelayed(() -> {
                 session.flushDue = false;
-                installs.flush(session.id);
+                installs.flush(session.extension);
             }, FLUSH_MILLIS);
         }
         reply.ok(null);
@@ -617,7 +623,7 @@ final class JsApi {
         }
     }
 
-    private void open(Session session, JSONArray args, Reply reply) throws Refused, IOException {
+    private void open(Session session, JSONArray args, Reply reply) throws Refused, JsFetch.Refused {
         allowed(session, Use.OPEN);
         String url = string(args.opt(0), 2000, "the URL");
         String target;
@@ -626,7 +632,7 @@ final class JsApi {
             if (target == null) throw new Refused("Only a Spotify item opens in Spotify");
         } else {
             URI uri = JsFetch.allowed(url, session.grant.hosts);
-            String fragment = Uri.parse(url).getEncodedFragment();
+            String fragment = URI.create(url).getRawFragment(); // parsed by allowed() the same way
             target = uri + (fragment == null ? "" : "#" + fragment);
         }
         Activity activity = activity();
@@ -667,9 +673,9 @@ final class JsApi {
 
     // ---- The network ----
 
-    private void fetch(Session session, JSONArray args, Reply reply) throws Refused, IOException {
+    private void fetch(Session session, JSONArray args, Reply reply) throws Refused, JsFetch.Refused {
         String url = string(args.opt(0), 8000, "the URL");
-        JsFetch.allowed(url, session.grant.hosts); // a refusal doesn't count against the rate
+        String host = JsFetch.allowed(url, session.grant.hosts).getHost(); // a refusal doesn't count against the rate
         long now = SystemClock.elapsedRealtime();
         while (!session.fetches.isEmpty() && now - session.fetches.peekFirst() >= 60_000) session.fetches.pollFirst();
         if (session.fetches.size() >= FETCHES_A_MINUTE) throw new Refused("60 requests a minute is the most");
@@ -685,8 +691,12 @@ final class JsApi {
                         reply.error(String.valueOf(e));
                     }
                 });
+            } catch (JsFetch.Refused e) {
+                thread.post(() -> reply.error(e.getMessage()));
             } catch (Throwable e) {
-                thread.post(() -> reply.error(e.getMessage() != null ? e.getMessage() : String.valueOf(e)));
+                // Its words can name the phone's own address, so they stay here.
+                Log.w("Spicetify", session.id + " couldn't fetch from " + host, e);
+                thread.post(() -> reply.error("Couldn't reach " + host + " (" + e.getClass().getSimpleName() + ")"));
             }
         });
     }
@@ -757,6 +767,12 @@ final class JsApi {
         return cleaned;
     }
 
+    /** Spotify's words for a failure, only those that can't carry anything of the user's. */
+    private static String known(String reason) {
+        return reason != null && (reason.startsWith("status ") || PlayerBridge.NOT_CONNECTED.equals(reason))
+                ? reason : "Spotify couldn't do that";
+    }
+
     private static Object orNull(Object value) {
         return value == null ? JSONObject.NULL : value;
     }
@@ -769,16 +785,18 @@ final class JsApi {
                 thread.post(() -> {
                     try {
                         then.run(body);
+                    } catch (Refused e) {
+                        reply.error(e.getMessage());
                     } catch (Throwable e) {
                         Log.w("Spicetify", "A community extension's call failed", e);
-                        reply.error(e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+                        reply.error("Spotify's answer couldn't be read");
                     }
                 });
             }
 
             @Override
             public void failed(String reason) {
-                thread.post(() -> reply.error(reason));
+                thread.post(() -> reply.error(known(reason)));
             }
         };
     }

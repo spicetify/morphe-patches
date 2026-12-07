@@ -182,7 +182,9 @@ public final class JsPort extends Port {
                 SpotifyStyle.toggleRow(rows, setting.title, setting.description, values.optBoolean(setting.id),
                         (button, checked) -> Skips.tap(id, () -> save(installs, extension, setting.id, checked)));
             } else if ("text".equals(setting.type)) {
-                String takes = (setting.description == null ? "" : setting.description + " ")
+                // The sheet that edits it names the extension too, so its title can't pass for Spotify's.
+                String takes = "For " + extension.manifest.name + ". "
+                        + (setting.description == null ? "" : setting.description + " ")
                         + "Never type your password here.";
                 Skips.valueRow(rows, id, setting.title, takes, InputType.TYPE_CLASS_TEXT,
                         () -> installs.settings(extension).optString(setting.id), text -> {
@@ -216,7 +218,7 @@ public final class JsPort extends Port {
                             .primary("Update", () -> {
                                 Skips.tap(id, () -> {
                                     try {
-                                        installs.approve(extension);
+                                        installs.approve(extension, update);
                                     } catch (IOException e) {
                                         throw new IllegalStateException(e);
                                     }

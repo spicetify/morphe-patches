@@ -189,6 +189,11 @@ public class JsPortTest {
         ExtensionMenusTest.tap(whileOn, "Reset");
         assertTrue(delivered("button").contains("\"data\":\"reset\""));
 
+        ExtensionMenusTest.tap(rows, "Shortest song (seconds)");
+        assertTrue("the editing sheet names the extension", ExtensionMenusTest.texts(ShadowDialog.getLatestDialog())
+                .contains("For Skip short. Never type your password here."));
+        ShadowDialog.getLatestDialog().cancel();
+
         ExtensionMenusTest.tap(rows, "What it can do");
         List<String> can = ExtensionMenusTest.texts(ShadowDialog.getLatestDialog());
         assertTrue(can.contains("See what you're playing"));

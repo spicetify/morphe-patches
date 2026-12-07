@@ -407,7 +407,7 @@ public class JsApiTest {
         ok("storage.set", "list", new JSONArray().put("a"));
         assertEquals("[\"a\"]", ok("storage.get", "list").toString());
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
-        assertTrue(new java.io.File(context.getFilesDir(), "spicetify_js/ext/data.json").isFile());
+        assertTrue(new java.io.File(context.getFilesDir(), "spicetify_js/ext/data-a~b.json").isFile());
         ok("storage.set", "list", JSONObject.NULL);
         assertEquals(JSONObject.NULL, ok("storage.get", "list"));
         assertTrue(error("storage.get", "k".repeat(101)).contains("over 100"));
@@ -496,6 +496,28 @@ public class JsApiTest {
 
         ClipboardManager clipboard = context.getSystemService(ClipboardManager.class);
         assertEquals("copied text", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+    }
+
+    @Test
+    public void aNetworkFailureDoesntReachTheScriptWithThePhonesAddress() throws Exception {
+        JsFetch.opener = url -> {
+            throw new java.net.ConnectException("failed to connect to example.com from /192.168.0.7");
+        };
+        start("", "example.com");
+
+        String error = error("fetch", "https://example.com/");
+
+        assertEquals("fetch: Couldn't reach example.com (ConnectException)", error);
+        assertEquals("a long call name doesn't come back whole",
+                "x".repeat(40) + ": There's no such call", error("x".repeat(500)));
+    }
+
+    @Test
+    public void aLocalFileUriCantCarryASlashQueryOrFragment() {
+        for (String uri : new String[] {"spotify:local:a/b:c:d:1", "spotify:local:a:b?x:d:1",
+                "spotify:local:a:b:c#d:1"}) {
+            assertNull(uri, JsApi.clean(uri));
+        }
     }
 
     @Test

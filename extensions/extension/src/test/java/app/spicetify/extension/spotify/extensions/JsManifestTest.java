@@ -132,7 +132,7 @@ public class JsManifestTest {
                 "x.internal", "router.lan", "a.home.arpa", "home.arpa", "127.0.0.1", "10.0.0.1", "0x7f.1", "[::1]",
                 "example.com:443", "EXAMPLE.com", "exa_mple.com", "-a.com", "a-.com", "a..com", "example.com.",
                 "**.example.com", "spotify.com", "api.spotify.com", "*.spotify.com", "spotify.net", "spoti.fi",
-                "i.scdn.co", "spotifycdn.com", "https://example.com", "example.com/x", "a".repeat(250) + ".com"}) {
+                "i.scdn.co", "spotifycdn.com", "spotify.link", "x.spotify.link", "spotify.app.link", "https://example.com", "example.com/x", "a".repeat(250) + ".com"}) {
             assertFalse(host, JsManifest.isHost(host));
         }
         for (String host : new String[] {"example.com", "*.example.com", "a.b.c.example.org", "xn--bcher-kva.example",

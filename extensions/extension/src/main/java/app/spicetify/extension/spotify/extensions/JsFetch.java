@@ -21,12 +21,14 @@ import java.util.concurrent.TimeUnit;
 /**
  * {@code spicetify.fetch}: an https GET to a host the user granted, and nothing else. No cookies and no
  * authorization, a fixed User-Agent, each redirect checked like the first URL, 4 MiB and 60 s at most.
- * Any HTTP status is an answer; a refusal, a network error or a cap throws.
+ * Any HTTP status is an answer; a refusal, a network error or a cap throws. Only a {@link Refused}'s words
+ * reach the script: others can name the phone's own addresses.
  */
 final class JsFetch {
     static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
     private static final long DEADLINE_MILLIS = 60_000;
+    private static final int MAX_CONTROLS = 64 * 1024;
 
     /** Opens connections; tests replace it with a fake. */
     static Opener opener = url -> (HttpURLConnection) url.openConnection();
@@ -50,6 +52,13 @@ final class JsFetch {
         }
     }
 
+    /** A refusal or cap of ours, in words a script may have. */
+    static final class Refused extends IOException {
+        Refused(String message) {
+            super(message);
+        }
+    }
+
     private JsFetch() {}
 
     /** GETs {@code url} from one of {@code hosts}. Blocks, so only {@link #POOL}'s threads call it. */
@@ -59,14 +68,21 @@ final class JsFetch {
         for (int redirects = 0; ; redirects++) {
             refuseCredentials(uri);
             long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-            if (left <= 0) throw new IOException("Too slow: " + uri.getHost());
+            if (left <= 0) throw new Refused("It took over 60 s");
             HttpURLConnection connection = opener.open(uri.toURL());
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             URI from = uri;
-            Response answer = Marketplace.guarded(connection, left, open -> read(open, from, deadline));
+            Response answer;
+            try {
+                answer = Marketplace.guarded(connection, left, open -> read(open, from, deadline));
+            } catch (Marketplace.TooLargeException e) {
+                throw new Refused("The answer is over 4 MiB");
+            } catch (Marketplace.TooSlowException e) {
+                throw new Refused("It took over 60 s");
+            }
             if (answer.location == null) return answer;
-            if (redirects == MAX_REDIRECTS) throw new IOException("Too many redirects");
+            if (redirects == MAX_REDIRECTS) throw new Refused("Too many redirects");
             uri = allowed(answer.location, hosts);
         }
     }
@@ -78,36 +94,44 @@ final class JsFetch {
             try {
                 return new Response(status, null, uri.resolve(location).toString());
             } catch (IllegalArgumentException e) {
-                throw new IOException("A redirect from " + uri.getHost() + " isn't a URL");
+                throw new Refused("A redirect from " + uri.getHost() + " isn't a URL");
             }
         }
-        if (connection.getContentLengthLong() > MAX_BYTES) throw new IOException("The answer is over 4 MiB");
+        if (connection.getContentLengthLong() > MAX_BYTES) throw new Refused("The answer is over 4 MiB");
         try (InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
             byte[] body = input == null ? new byte[0]
                     : Marketplace.readCapped(input, MAX_BYTES, deadline, uri.toString());
-            return new Response(status, new String(body, StandardCharsets.UTF_8), null);
+            return new Response(status, text(body), null);
         }
+    }
+
+    /** The body as text. Binary is refused: the reply spells each control character out in six, in memory. */
+    private static String text(byte[] body) throws Refused {
+        int controls = 0;
+        for (byte b : body) if (b >= 0 && b < 0x20 && b != '\n' && b != '\r' && b != '\t') controls++;
+        if (controls > MAX_CONTROLS) throw new Refused("The answer isn't text");
+        return new String(body, StandardCharsets.UTF_8);
     }
 
     /**
      * {@code url} as it will be requested, or why not: https on port 443, no user info and a granted host.
      * It's rebuilt from its checked parts, so the connection can't read it any other way.
      */
-    static URI allowed(String url, Collection<String> hosts) throws IOException {
+    static URI allowed(String url, Collection<String> hosts) throws Refused {
         URI uri;
         try {
             uri = new URI(url);
         } catch (URISyntaxException e) {
-            throw new IOException("That isn't a URL");
+            throw new Refused("That isn't a URL");
         }
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
-            throw new IOException("Only https URLs are allowed");
+            throw new Refused("Only https URLs are allowed");
         }
-        if (uri.getRawUserInfo() != null) throw new IOException("A URL can't carry a user name");
-        if (uri.getPort() != -1 && uri.getPort() != 443) throw new IOException("Only port 443 is allowed");
+        if (uri.getRawUserInfo() != null) throw new Refused("A URL can't carry a user name");
+        if (uri.getPort() != -1 && uri.getPort() != 443) throw new Refused("Only port 443 is allowed");
         String host = uri.getHost().toLowerCase(Locale.ROOT);
         if (!JsManifest.isName(host) || !JsManifest.covers(hosts, host)) {
-            throw new IOException(host + " isn't one of its hosts");
+            throw new Refused(host + " isn't one of its hosts");
         }
         String query = uri.getRawQuery();
         return URI.create("https://" + host + uri.getRawPath() + (query == null ? "" : "?" + query));
@@ -122,12 +146,12 @@ final class JsFetch {
         if (cookies != null) {
             for (List<String> values : cookies.get(uri, new HashMap<>()).values()) {
                 if (!values.isEmpty()) {
-                    throw new IOException("Spotify has cookies for " + uri.getHost() + ", so it isn't fetched");
+                    throw new Refused("Spotify has cookies for " + uri.getHost() + ", so it isn't fetched");
                 }
             }
         }
         if (Authenticator.requestPasswordAuthentication(uri.getHost(), null, 443, "https", null, "basic") != null) {
-            throw new IOException("Spotify has a password for " + uri.getHost() + ", so it isn't fetched");
+            throw new Refused("Spotify has a password for " + uri.getHost() + ", so it isn't fetched");
         }
     }
 

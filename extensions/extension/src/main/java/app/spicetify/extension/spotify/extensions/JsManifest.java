@@ -41,7 +41,8 @@ public final class JsManifest {
 
     /** Local names, then Spotify's own domains. Each also covers its subdomains. */
     private static final List<String> BANNED_HOSTS = Arrays.asList("localhost", "local", "internal", "lan",
-            "home.arpa", "spotify.com", "spotify.net", "spoti.fi", "scdn.co", "spotifycdn.com");
+            "home.arpa", "spotify.com", "spotify.net", "spoti.fi", "spotify.link", "spotify.app.link", "scdn.co",
+            "spotifycdn.com");
     /** Two labels or more; the last starts with a letter, as every TLD does and no form of IP address does. */
     private static final Pattern NAME = Pattern.compile(
             "([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?");

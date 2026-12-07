@@ -65,14 +65,14 @@ public final class Marketplace {
     }
 
     /** An answer over the size cap: a permanent answer, like a 404, that trying again won't change. */
-    static final class TooLargeException extends IOException {
+    public static final class TooLargeException extends IOException {
         TooLargeException(String url) {
             super("Too large: " + url);
         }
     }
 
     /** A download still running at its deadline. */
-    private static final class TooSlowException extends IOException {
+    public static final class TooSlowException extends IOException {
         TooSlowException(String url, IOException cause) {
             super("Too slow: " + url, cause);
         }
