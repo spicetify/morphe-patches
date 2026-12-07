@@ -30,6 +30,9 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.Extensions;
+import app.spicetify.extension.spotify.extensions.JsInstalls;
+import app.spicetify.extension.spotify.extensions.JsManifest;
+import app.spicetify.extension.spotify.extensions.JsPort;
 import app.spicetify.extension.spotify.theme.ThemeBackground;
 import app.spicetify.extension.spotify.theme.ThemeException;
 import app.spicetify.extension.spotify.theme.ThemeRuntime;
@@ -39,6 +42,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,8 +72,14 @@ final class MarketplaceSettings extends LinearLayout {
     static PreviewImages previews = new PreviewImages(PreviewImages.HTTP, pool("Spicetify previews", 2));
     /** Background images, which download whole, under the same 8 MB cap as previews. */
     static PreviewImages.Downloader backgrounds = PreviewImages.HTTP;
+    /** The registry check and each listed manifest, and the download before an extension is turned on. */
+    static Executor community = pool("Spicetify community extensions", 1);
     /** The load in flight, which a page opened while it runs takes over; main thread only. */
     static Load running;
+    /** The id prefix of a community extension's item, and the row that tests an unlisted one. */
+    private static final String COMMUNITY = JsPort.portId("");
+    private static final Marketplace.Theme UNLISTED = item("Test an unlisted extension",
+            "For authors: try yours before it's listed", "", null, COMMUNITY);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /**
      * A theme's own image smaller than this on either side is a texture tile, like Spotify Dark's
@@ -97,6 +107,11 @@ final class MarketplaceSettings extends LinearLayout {
     private boolean keepList;
     /** The theme whose color.ini is downloading, or null. */
     private Marketplace.Theme downloading;
+    /** The listed community extensions by item id, in name order, and whether they were asked for. */
+    private final Map<String, JsInstalls.Listing> listings = new LinkedHashMap<>();
+    private boolean listingsAsked;
+    /** The community extension whose switch is on while it downloads and asks, or null. */
+    private String installing;
 
     /**
      * A load and the page it reports to. A page closed during the load lets go of it, so the load
@@ -170,7 +185,10 @@ final class MarketplaceSettings extends LinearLayout {
         bar.addView(status, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         refresh = new Button(screen);
         SpotifyStyle.style(refresh, false);
-        refresh.setOnClickListener(view -> load(true));
+        refresh.setOnClickListener(view -> {
+            load(true);
+            if (this.extensions) loadListings();
+        });
         LayoutParams refreshParams = new LayoutParams(LayoutParams.WRAP_CONTENT, dp(48));
         refreshParams.setMargins(dp(12), dp(8), 0, dp(8));
         bar.addView(refresh, refreshParams);
@@ -215,6 +233,10 @@ final class MarketplaceSettings extends LinearLayout {
             tab.setSelected(selected);
         }
         search.setHint(extensions ? "Search extensions" : "Search themes");
+        if (extensions && !listingsAsked) {
+            listed(JsInstalls.of(screen).listings()); // what was fetched last, until this fetch is done
+            loadListings();
+        }
         show();
         list.setSelection(0);
     }
@@ -265,9 +287,52 @@ final class MarketplaceSettings extends LinearLayout {
         show();
     }
 
+    /** Checks the registry and reads each listed manifest; revocations and updates come with the check. */
+    private void loadListings() {
+        listingsAsked = true;
+        Context app = screen.getApplicationContext();
+        community.execute(() -> {
+            try {
+                JsPort.check(app);
+                List<JsInstalls.Listing> found = JsInstalls.of(app).fetchListings(requests);
+                MAIN.post(() -> {
+                    listed(found);
+                    show();
+                });
+            } catch (Throwable e) {
+                Log.w("Spicetify", "Couldn't list the community extensions", e);
+            }
+        });
+    }
+
+    private void listed(List<JsInstalls.Listing> found) {
+        List<JsInstalls.Listing> sorted = new ArrayList<>(found);
+        Collections.sort(sorted, (a, b) -> name(a).compareToIgnoreCase(name(b)));
+        listings.clear();
+        for (JsInstalls.Listing listing : sorted) listings.put(JsPort.portId(listing.source.id), listing);
+    }
+
+    private static String name(JsInstalls.Listing listing) {
+        String repo = listing.source.repo;
+        return listing.manifest != null ? listing.manifest.name : repo.substring(repo.indexOf('/') + 1);
+    }
+
+    private static Marketplace.Theme item(String title, String description, String owner, String url, String id) {
+        return new Marketplace.Theme(title, description, owner, null, null, url, -1, -1,
+                Collections.singletonList(owner), null, null, Collections.emptyList(), id);
+    }
+
+    /** Whether a community extension comes from {@code ownerRepo}, so it isn't also listed as desktop only. */
+    private boolean community(String ownerRepo) {
+        for (JsInstalls.Listing listing : listings.values()) {
+            if (listing.source.repo.equalsIgnoreCase(ownerRepo)) return true;
+        }
+        return false;
+    }
+
     /**
      * Lists the tab's items that match the search, Galaxy V2 above the themes where themes apply and
-     * Android's own extensions above the others, and says what the page is doing.
+     * Android's own extensions above the community ones and the others, and says what the page is doing.
      */
     private void show() {
         List<Marketplace.Theme> found = new ArrayList<>();
@@ -276,14 +341,28 @@ final class MarketplaceSettings extends LinearLayout {
             if ((item.extension != null) != extensions) continue;
             // A manifest can list one extension twice, such as once per language: its port shows once, as the first.
             String port = extensions ? Extensions.port(item.extension) : null;
+            if (extensions && port == null && community(item.extension)) continue;
             if (port == null || ports.add(port)) found.add(item);
         }
         List<Marketplace.Theme> listed = new ArrayList<>(found.size() + 1);
         if (!extensions && themesApply()) listed.add(Marketplace.GALAXY_V2);
-        if (extensions) for (String id : Extensions.androidOnly()) listed.add(androidOnly(id));
+        if (extensions) {
+            for (String id : Extensions.androidOnly()) listed.add(androidOnly(id));
+            for (Map.Entry<String, JsInstalls.Listing> entry : listings.entrySet()) {
+                JsInstalls.Listing listing = entry.getValue();
+                listed.add(item(name(listing), listing.manifest == null ? "" : listing.manifest.description,
+                        listing.source.owner(), listing.source.page(), entry.getKey()));
+            }
+        }
         listed.addAll(found);
         List<Marketplace.Theme> shown = Marketplace.filter(listed, search.getText().toString());
-        adapter.setThemes(shown);
+        if (extensions && JsPort.supported() && search.getText().toString().trim().isEmpty()) {
+            List<Marketplace.Theme> withTest = new ArrayList<>(shown);
+            withTest.add(UNLISTED);
+            adapter.setThemes(withTest);
+        } else {
+            adapter.setThemes(shown);
+        }
         String kind = extensions ? "extensions" : "themes";
         String message = downloading != null ? "Downloading " + downloading.title + "…"
                 : loading ? "Loading " + kind + "…"
@@ -320,12 +399,120 @@ final class MarketplaceSettings extends LinearLayout {
             toggle.toggle();
             return;
         }
+        openLink(extension.repoUrl);
+    }
+
+    private void openLink(String url) {
         try {
-            screen.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(extension.repoUrl)));
+            screen.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException noBrowser) {
-            new SpotifySheet(screen, "Couldn't open GitHub", "Nothing on this phone opens " + extension.repoUrl + ".")
-                    .primary("OK", () -> true).show();
+            problem("Couldn't open GitHub", "Nothing on this phone opens " + url + ".");
         }
+    }
+
+    /** A community extension's row tapped: what it is and can do, and its repository. */
+    private void about(JsInstalls.Listing listing) {
+        JsInstalls.Installed installed = JsInstalls.of(screen).get(listing.source.id);
+        JsManifest manifest = installed != null ? installed.manifest : listing.manifest;
+        LinearLayout rows = SpotifyStyle.column(screen);
+        if (manifest == null) {
+            SpotifyStyle.infoRow(rows, "Needs a newer Spicetify", null);
+        } else {
+            SpotifyStyle.infoRow(rows, "Version " + manifest.version, null);
+            JsPort.permissionRows(rows, installed != null ? installed.grant : JsManifest.Grant.of(manifest),
+                    manifest.hasMenus());
+        }
+        SpotifyStyle.actionRow(rows, "Open on GitHub", listing.source.repo, view -> openLink(listing.source.page()));
+        new SpotifySheet(screen, name(listing), manifest == null ? null : manifest.description)
+                .scrolling(rows)
+                .secondary("Close")
+                .show();
+    }
+
+    /** A community extension's switch. Its first time on downloads it and asks; nothing runs before "Turn on". */
+    private void toggled(String id, JsInstalls.Listing listing, boolean on) {
+        if (!on || JsInstalls.of(screen).get(listing.source.id) != null) {
+            if (id.equals(installing)) installing = null; // switched back off before it could ask
+            Extensions.setOn(screen, id, on);
+            return;
+        }
+        installing = id;
+        download(listing.source, false);
+    }
+
+    /** "Test an unlisted extension": the author types where it is. */
+    private void testUnlisted() {
+        EditText source = new EditText(screen);
+        source.setHint("owner/repo/folder@branch");
+        source.setSingleLine(true);
+        source.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        SpotifyStyle.style(source);
+        new SpotifySheet(screen, "Test an unlisted extension",
+                "Runs code that Spicetify hasn't reviewed until Spotify restarts. Only test your own.")
+                .view(source)
+                .primary("Continue", () -> {
+                    JsManifest.Source typed = JsManifest.unlisted(source.getText().toString());
+                    if (typed == null) {
+                        source.requestFocus(); // Android shows an error only on a focused field
+                        source.setError("Type owner/repo, optionally /folder and @branch");
+                        return false;
+                    }
+                    download(typed, true);
+                    return true;
+                })
+                .secondary("Cancel")
+                .show();
+    }
+
+    /** Downloads an extension's manifest and script, then asks whether to turn it on. */
+    private void download(JsManifest.Source source, boolean unlisted) {
+        String asking = unlisted ? null : installing;
+        community.execute(() -> {
+            JsInstalls.Bundle bundle = null;
+            String why = null;
+            try {
+                bundle = JsInstalls.download(source);
+            } catch (Throwable e) {
+                Log.w("Spicetify", "Couldn't download " + source.repo, e);
+                why = e instanceof JsManifest.Refused ? e.getMessage() : "Couldn't download it: " + e.getMessage();
+            }
+            JsInstalls.Bundle downloaded = bundle;
+            String problem = why;
+            MAIN.post(() -> {
+                if (asking != null && !asking.equals(installing) || !isAttachedToWindow()) return;
+                if (downloaded != null) {
+                    ask(downloaded, unlisted);
+                    return;
+                }
+                installing = null;
+                show(); // the switch goes back
+                problem("Extension not turned on", problem);
+            });
+        });
+    }
+
+    private void ask(JsInstalls.Bundle bundle, boolean unlisted) {
+        LinearLayout rows = SpotifyStyle.column(screen);
+        JsPort.permissionRows(rows, JsManifest.Grant.of(bundle.manifest), bundle.manifest.hasMenus());
+        SpotifySheet sheet = new SpotifySheet(screen, "Turn on " + bundle.manifest.name + "?",
+                "By " + bundle.source.owner() + (unlisted ? ". Not reviewed by Spicetify." : ""));
+        sheet.scrolling(rows)
+                .primary("Turn on", () -> {
+                    try {
+                        JsPort.turnOn(screen, JsInstalls.of(screen).install(bundle));
+                    } catch (IOException e) {
+                        Log.w("Spicetify", "Couldn't install " + bundle.source.id, e);
+                        problem("Extension not turned on", "Couldn't save it: " + e.getMessage());
+                    }
+                    return true;
+                })
+                .secondary("Cancel");
+        sheet.setOnDismissListener(closed -> {
+            installing = null;
+            show(); // Cancel puts the switch back
+        });
+        sheet.show();
     }
 
     /** Downloads a theme's color.ini on its own thread, one theme at a time, so a tap never waits for a load. */
@@ -462,7 +649,11 @@ final class MarketplaceSettings extends LinearLayout {
     }
 
     private void problem(String message) {
-        new SpotifySheet(screen, "Theme not applied", message).primary("OK", () -> true).show();
+        problem("Theme not applied", message);
+    }
+
+    private void problem(String title, String message) {
+        new SpotifySheet(screen, title, message).primary("OK", () -> true).show();
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -538,6 +729,10 @@ final class MarketplaceSettings extends LinearLayout {
         }
 
         void bind(Marketplace.Theme extension) {
+            if (extension.extension.startsWith(COMMUNITY)) {
+                bindCommunity(extension);
+                return;
+            }
             String port = Extensions.androidOnly().contains(extension.extension) ? extension.extension
                     : Extensions.port(extension.extension);
             String name = port != null ? Extensions.title(port) : extension.title;
@@ -556,6 +751,33 @@ final class MarketplaceSettings extends LinearLayout {
             view.setImportantForAccessibility(port == null ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
             view.setContentDescription(port == null ? name + ", " + about : null);
             view.setOnClickListener(row -> openExtension(extension, toggle));
+        }
+
+        /** A community extension, or the row that tests an unlisted one; a tap shows more, the switch turns it on. */
+        private void bindCommunity(Marketplace.Theme extension) {
+            String id = extension.extension;
+            JsInstalls.Listing listing = listings.get(id);
+            boolean installed = listing != null && JsInstalls.of(screen).get(listing.source.id) != null;
+            // Without Android 8, or a manifest this build reads, only what's already installed has a switch.
+            boolean switches = listing != null && JsPort.supported() && (installed || listing.manifest != null);
+            String about = listing == null ? extension.description : "Community, by " + listing.source.owner() + ". "
+                    + (!JsPort.supported() ? "Needs Android 8 or later"
+                            : listing.manifest == null && !installed ? "Needs a newer Spicetify" : extension.description);
+            title.setText(extension.title);
+            description.setText(about);
+            toggle.setOnCheckedChangeListener(null);
+            toggle.setVisibility(switches ? VISIBLE : GONE);
+            if (switches) {
+                toggle.setChecked(id.equals(installing) || Extensions.isOn(screen, id));
+                toggle.setContentDescription(extension.title);
+                toggle.setOnCheckedChangeListener((button, on) -> toggled(id, listing, on));
+            }
+            view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            view.setContentDescription(extension.title + ", " + about);
+            view.setOnClickListener(row -> {
+                if (listing == null) testUnlisted();
+                else about(listing);
+            });
         }
     }
 

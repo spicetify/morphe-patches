@@ -103,6 +103,7 @@ public final class JsPort extends Port {
 
     /** What a grant allows, in words, one row each; {@code menus} when it also adds menu items. */
     public static void permissionRows(LinearLayout rows, JsManifest.Grant grant, boolean menus) {
+        int before = rows.getChildCount();
         if (grant.permissions.contains(JsManifest.PLAYER_READ)) {
             SpotifyStyle.infoRow(rows, "See what you're playing", null);
         }
@@ -115,7 +116,7 @@ public final class JsPort extends Port {
         for (String host : grant.hosts) SpotifyStyle.infoRow(rows, "Connect to " + host, null);
         if (menus) SpotifyStyle.infoRow(rows, "Add items to song, artist or playlist menus", null);
         if (!grant.hosts.isEmpty()) SpotifyStyle.infoRow(rows, "It can send what it sees to these sites.", null);
-        if (rows.getChildCount() == 0) SpotifyStyle.infoRow(rows, "Nothing that needs your permission", null);
+        if (rows.getChildCount() == before) SpotifyStyle.infoRow(rows, "Nothing that needs your permission", null);
     }
 
     @Override
