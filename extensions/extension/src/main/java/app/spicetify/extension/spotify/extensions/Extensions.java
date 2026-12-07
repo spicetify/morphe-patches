@@ -46,6 +46,10 @@ public final class Extensions {
         add(YtVideo::new);
         add(ExtendedCopy::new);
         add(ImageOpener::new);
+        add(FullAlbumDate::new);
+        add(WhatsThatGenre::new);
+        add(WhoAdded::new);
+        add(FindDuplicates::new);
 
         try {
             TrashBin.register();
