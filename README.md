@@ -147,11 +147,12 @@ scheme and an accent key such as Catppuccin's `mauve`. Settings that Spotify
 reads at startup, such as themes, offer to restart Spotify for you. Home pins and server files have their own
 controls here when installed.
 
-With **Spicetify extensions** installed, the Spicetify page lists the
-extensions that are on, each with its latest status. Tap one for its switch
-and its own controls, such as Trash Bin's **Export**, **Import** and
-**Clear**. **Spicetify Marketplace** there opens the Marketplace on its
-**Extensions** tab, which only this patch adds: an extension with an Android
+With **Spicetify extensions** installed, **Extensions** on the Spicetify page
+shows how many are on and opens a page listing them, each with its latest
+status. Tap one for its switch and its own controls, such as Trash Bin's
+**Export**, **Import** and **Clear**. **Spicetify Marketplace** there opens the
+Marketplace on its **Extensions** tab, which only this patch adds: an
+extension with an Android
 version comes first, with a switch, and any other says **Desktop only** and
 opens its GitHub page. Without Theme colors, the **Themes** tab says what its
 themes need.
