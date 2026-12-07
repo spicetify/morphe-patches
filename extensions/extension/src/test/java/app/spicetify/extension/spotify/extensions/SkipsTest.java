@@ -200,7 +200,7 @@ public class SkipsTest {
     }
 
     /** A {@code ContextPlayerState} playing {@code uri}, {@code position} ms in, at normal speed. */
-    private static byte[] state(String uri, long position) {
+    static byte[] state(String uri, long position) {
         Wire.Writer track = new Wire.Writer();
         track.string(1, uri);
         track.string(2, "uid-timed");

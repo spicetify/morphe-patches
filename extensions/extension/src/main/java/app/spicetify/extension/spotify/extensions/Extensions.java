@@ -55,6 +55,10 @@ public final class Extensions {
         add(SkipAfterTime::new);
         add(AiBandBlocker::new);
         add(Basify::new);
+        add(SkipStats::new);
+        add(SessionStats::new);
+        add(StarRatings::new);
+        add(Writeify::new);
 
         try {
             TrashBin.register();

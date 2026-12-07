@@ -159,6 +159,23 @@ lists two of them use are downloaded at runtime and not bundled.
   (Apache-2.0). Artist labels come from Phonkersbase and blocked distributor
   names from the repository's `src/constants/distributors.js`.
 
+SkipStats, Session Stats, Star Ratings and Writeify follow the behavior of
+these desktop extensions, reimplemented in Java for Spotify's Android player,
+and no code is copied. Two of the repositories have no license.
+
+- SkipStats:
+  [huhridge/huh-spicetify-extensions](https://github.com/huhridge/huh-spicetify-extensions/tree/35f13148eeab8c995e85760c412993224591ebed/skipStats)
+  (no license).
+- Session Stats:
+  [bojanraic/spicetify-extensions](https://github.com/bojanraic/spicetify-extensions/tree/5c826df5f76efc8fcb9552c8417b5578ee6d4cc9/sesh-stats)
+  (MIT).
+- Star Ratings:
+  [brimell/spicetify-star-ratings](https://github.com/brimell/spicetify-star-ratings/tree/f5fb5d434232ce7b5a965cde33640358eb59c3f0)
+  (no license).
+- Writeify:
+  [rxri/spicetify-extensions](https://github.com/rxri/spicetify-extensions/tree/5da6cf1bb723f9efd0177f5fa4f4673b9e0c0936/writeify)
+  (MIT).
+
 ## APK reverse engineering skill
 
 `.agents/skills/apk-reverse` contains the skill directory from
