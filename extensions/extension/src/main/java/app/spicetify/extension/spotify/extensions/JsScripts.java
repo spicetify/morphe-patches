@@ -72,8 +72,9 @@ final class JsScripts {
     static final String PRELUDE = """
             (() => {
               "use strict";
-              // A nested data: worker would run fetched text, as eval would, and WebTransport may skip the CSP.
-              for (const name of ["Worker", "SharedWorker", "WebTransport"]) delete self[name];
+              // A nested data: worker would run fetched text, as eval would; WebTransport may skip the CSP; and
+              // no two extensions need a channel between them.
+              for (const name of ["Worker", "SharedWorker", "WebTransport", "BroadcastChannel"]) delete self[name];
               const post = self.postMessage.bind(self);
               const stringify = JSON.stringify;
               const send = (message) => post(stringify(message));
@@ -188,7 +189,7 @@ final class JsScripts {
     static final String PROBE = """
             (async () => {
               const open = [];
-              for (const name of ["Worker", "SharedWorker", "WebTransport"]) {
+              for (const name of ["Worker", "SharedWorker", "WebTransport", "BroadcastChannel"]) {
                 delete self[name];
                 if (name in self) open.push(name);
               }

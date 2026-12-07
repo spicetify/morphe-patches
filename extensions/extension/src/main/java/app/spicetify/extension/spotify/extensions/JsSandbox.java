@@ -6,6 +6,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Message;
 import android.os.SystemClock;
 import android.util.Log;
 import android.webkit.CookieManager;
@@ -16,6 +17,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.IOException;
+import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,6 +28,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -56,6 +59,9 @@ final class JsSandbox {
     static final int MAX_CRASHES = 3;
     static final String CRASHES = "js_crashes";
     private static final int MAX_WAITING = 20;
+    // Characters a second a worker may send and be sent: far over any real use, far under what fills memory.
+    static final int MAX_IN_A_SECOND = 16 << 20;
+    static final int MAX_OUT_A_SECOND = 32 << 20;
 
     /** The thread a new sandbox runs on, and how JavaScript reaches the page; tests replace them. */
     static Supplier<Handler> threads = JsSandbox::thread;
@@ -77,6 +83,23 @@ final class JsSandbox {
         long started;
         final Watchdog watchdog = new Watchdog();
         final ArrayDeque<JSONObject> waiting = new ArrayDeque<>();
+        final Budget sent = new Budget();
+    }
+
+    /** The characters counted in the current second. */
+    private static final class Budget {
+        private long since;
+        private long chars;
+
+        synchronized boolean take(int length, long max) {
+            long now = SystemClock.uptimeMillis();
+            if (now - since >= 1000) {
+                since = now;
+                chars = 0;
+            }
+            chars += length;
+            return chars <= max;
+        }
     }
 
     /** Each ping and event wants an answer within 10 s; two missed in a row stop the worker. */
@@ -126,7 +149,10 @@ final class JsSandbox {
     private long notBefore;
     private long began;
     private long viewMillis;
-    private int sequence;
+    /** Ping and event numbers a script can't guess, so only one that got them can answer them. */
+    private final SecureRandom sequence = new SecureRandom();
+    /** Counted before a message is queued, on the thread the page calls from. */
+    private final Map<String, Budget> incoming = new ConcurrentHashMap<>();
 
     private JsSandbox(Context context) {
         this.context = context.getApplicationContext();
@@ -213,10 +239,11 @@ final class JsSandbox {
             if (!wanted.isEmpty() || running != this) return;
             running = null;
         }
-        // Nothing is on, so no WebView, thread or timer stays.
+        // Nothing is on, so no WebView, thread or timer stays. reset() first: another stop may still be queued
+        // behind this one, and it won't run.
+        reset();
         thread.removeCallbacksAndMessages(null);
         crashes(0);
-        destroy();
         if (thread.getLooper() != Looper.getMainLooper()) thread.getLooper().quitSafely();
     }
 
@@ -336,6 +363,16 @@ final class JsSandbox {
 
         @JavascriptInterface
         public void message(String key, String json) {
+            if (key == null || json == null) return;
+            // Counted before it's queued, so a flood of big messages can't pile up on the JS thread.
+            if (!sandbox.incoming.computeIfAbsent(key, ignored -> new Budget()).take(json.length(), MAX_IN_A_SECOND)) {
+                sandbox.thread.post(sandbox.guarded(() -> {
+                    if (generation == sandbox.generation && sandbox.workers.containsKey(key)) {
+                        sandbox.halt(key, "Stopped: it sent too much at once");
+                    }
+                }));
+                return;
+            }
             sandbox.thread.post(sandbox.guarded(() -> {
                 if (generation == sandbox.generation) sandbox.message(key, json);
             }));
@@ -350,7 +387,7 @@ final class JsSandbox {
     }
 
     private void message(String key, String json) {
-        if (key == null || json == null || json.length() > 1 << 20) return;
+        if (json.length() > 1 << 20) return;
         JSONObject message;
         try {
             Object value = new JSONTokener(json).nextValue();
@@ -439,7 +476,7 @@ final class JsSandbox {
 
     /** Sends an event or ping, which the worker answers once its handler returns. */
     private void post(String id, Worker worker, JSONObject message) {
-        int seq = ++sequence;
+        int seq = sequence.nextInt(Integer.MAX_VALUE);
         try {
             message.put("seq", seq);
         } catch (JSONException impossible) {
@@ -545,7 +582,15 @@ final class JsSandbox {
         // JSONObject quotes every string, so nothing fetched or stored can run in the page. The two characters
         // older engines read as line ends are escaped too.
         String object = message.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
-        evaluate("deliver(" + JSONObject.quote(id) + "," + object + ")");
+        String script = "deliver(" + JSONObject.quote(id) + "," + object + ")";
+        Worker worker = workers.get(id);
+        if (worker == null) return;
+        // A script can ask for a big stored value over and over, faster than the main thread hands it on.
+        if (!worker.sent.take(script.length(), MAX_OUT_A_SECOND)) {
+            halt(id, "Stopped: it asked for too much at once");
+            return;
+        }
+        evaluate(script);
     }
 
     private void evaluate(String script) {
@@ -573,11 +618,20 @@ final class JsSandbox {
         for (String id : ids) status(id, line);
     }
 
-    /** A new "Spicetify JS" thread. */
+    /** A new "Spicetify JS" thread, where nothing a task throws can end Spotify. */
     private static Handler thread() {
         HandlerThread thread = new HandlerThread("Spicetify JS");
         thread.start();
-        return new Handler(thread.getLooper());
+        return new Handler(thread.getLooper()) {
+            @Override
+            public void dispatchMessage(Message message) {
+                try {
+                    super.dispatchMessage(message);
+                } catch (Throwable e) {
+                    Log.w("Spicetify", "A community extension task failed", e);
+                }
+            }
+        };
     }
 
     /** For tests: the WebView, if there is one. */

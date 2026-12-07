@@ -261,6 +261,91 @@ public class JsSandboxTest {
     }
 
     @Test
+    public void guessingSequenceNumbersDoesntKeepASilentWorkerAlive() {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+
+        for (int round = 0; round < 3; round++) {
+            for (int seq = 0; seq < 100; seq++) host().message("ext", "{\"ack\":true,\"seq\":" + seq + "}");
+            idle(Duration.ofMillis(JsSandbox.PING_MILLIS));
+        }
+
+        assertEquals("Stopped: not responding", status("ext"));
+    }
+
+    @Test
+    public void aFloodOfBigMessagesStopsItsWorker() {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+        StringBuilder big = new StringBuilder("{\"x\":\"");
+        while (big.length() < (1 << 20) - 2) big.append('a');
+        String message = big.append("\"}").toString();
+
+        for (int i = 0; i <= JsSandbox.MAX_IN_A_SECOND / message.length(); i++) host().message("ext", message);
+        idle();
+
+        assertEquals("Stopped: it sent too much at once", status("ext"));
+        assertTrue(ran("stop(\"ext\")"));
+    }
+
+    @Test
+    public void askingForABigValueOverAndOverStopsItsWorker() throws Exception {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+        StringBuilder value = new StringBuilder();
+        while (value.length() < 1_000_000) value.append('a');
+        send("ext", new JSONObject().put("call", 1).put("method", "storage.set")
+                .put("args", new JSONArray().put("k").put(value.toString())).toString());
+
+        for (int i = 2; i < 2 + JsSandbox.MAX_OUT_A_SECOND / value.length() + 1; i++) {
+            host().message("ext", "{\"call\":" + i + ",\"method\":\"storage.get\",\"args\":[\"k\"]}");
+            idle();
+            if (status("ext").startsWith("Stopped")) break;
+        }
+
+        assertEquals("Stopped: it asked for too much at once", status("ext"));
+    }
+
+    @Test
+    public void twoStopsAtOnceStillWriteBothExtensionsStorage() throws Exception {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+        start("two");
+        send("two", "{\"ready\":true}");
+        for (String id : new String[] {"ext", "two"}) {
+            send(id, "{\"call\":1,\"method\":\"storage.set\",\"args\":[\"k\",\"" + id + "\"]}");
+        }
+
+        JsSandbox.stop("ext");
+        JsSandbox.stop("two");
+        idle();
+
+        JsInstalls.forget();
+        JsInstalls installs = JsInstalls.of(context);
+        assertEquals("ext", installs.stored(installs.get("ext"), "k"));
+        assertEquals("two", installs.stored(installs.get("two"), "k"));
+        assertNull(JsSandbox.webView());
+    }
+
+    @Test
+    public void aTaskThatThrowsDoesntEndTheJsThread() throws Exception {
+        Handler thread = threads.get(); // the real factory
+        try {
+            java.util.concurrent.CountDownLatch after = new java.util.concurrent.CountDownLatch(1);
+            thread.post(() -> {
+                throw new OutOfMemoryError("from a script's value");
+            });
+            thread.post(after::countDown);
+            shadowOf(thread.getLooper()).idle();
+
+            assertTrue(after.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("Spicetify JS", thread.getLooper().getThread().getName());
+        } finally {
+            thread.getLooper().quit();
+        }
+    }
+
+    @Test
     public void aLostRendererRestartsOnceAndASecondLossStops() {
         launch("ext");
         WebView first = JsSandbox.webView();

@@ -136,11 +136,12 @@ test("only the four events can be heard", () => {
   }
 });
 
-test("the prelude takes away nested workers and WebTransport", () => {
-  const w = worker('typeof Worker + typeof SharedWorker + typeof WebTransport', {
+test("the prelude takes away nested workers, WebTransport and BroadcastChannel", () => {
+  const w = worker('typeof Worker + typeof SharedWorker + typeof WebTransport + typeof BroadcastChannel', {
     Worker: function () {}, SharedWorker: function () {}, WebTransport: function () {},
+    BroadcastChannel: function () {},
   });
-  assert.equal(w.result, "undefinedundefinedundefined");
+  assert.equal(w.result, "undefined".repeat(4));
 });
 
 test("replies the prelude didn't ask for are ignored", () => {
