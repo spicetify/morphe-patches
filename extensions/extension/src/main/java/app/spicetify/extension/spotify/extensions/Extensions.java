@@ -63,6 +63,7 @@ public final class Extensions {
         add(PlaylistIntersection::new);
         add(FindDuplicateTracks::new);
         add(AllOfArtist::new);
+        add(PlayWithoutContext::new);
 
         try {
             TrashBin.register();
