@@ -1,0 +1,251 @@
+package app.spicetify.extension.spotify.extensions;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.Authenticator;
+import java.net.CookieHandler;
+import java.net.CookieManager;
+import java.net.HttpCookie;
+import java.net.HttpURLConnection;
+import java.net.PasswordAuthentication;
+import java.net.URI;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, manifest = Config.NONE)
+public class JsFetchTest {
+    private static final List<String> HOSTS = Arrays.asList("api.example.com", "*.cdn.example.com");
+
+    /** Each URL's answer; every connection opened is kept. */
+    private final Map<String, Fake> answers = new HashMap<>();
+    private final List<Fake> opened = new ArrayList<>();
+    private final CookieHandler cookies = CookieHandler.getDefault();
+    private final JsFetch.Opener opener = JsFetch.opener;
+
+    @Before
+    public void fakeTheNetwork() {
+        CookieHandler.setDefault(null);
+        JsFetch.opener = url -> {
+            Fake answer = answers.get(url.toString());
+            if (answer == null) throw new IOException("unexpected " + url);
+            Fake connection = answer.on(url);
+            opened.add(connection);
+            return connection;
+        };
+    }
+
+    @After
+    public void restore() {
+        JsFetch.opener = opener;
+        CookieHandler.setDefault(cookies);
+        Authenticator.setDefault(null);
+    }
+
+    @Test
+    public void getsAGrantedHostAndSendsOnlyItsUserAgent() throws Exception {
+        answer("https://api.example.com/v1?q=a%20b", 200, "{\"a\":1}");
+
+        JsFetch.Response response = JsFetch.get("https://API.example.com:443/v1?q=a%20b#frag", HOSTS);
+
+        assertEquals(200, response.status);
+        assertEquals("{\"a\":1}", response.text);
+        Fake sent = opened.get(0);
+        assertEquals(Map.of("User-Agent", "spicetify-android-patches"), sent.headers);
+        assertFalse("redirects are followed by hand", sent.getInstanceFollowRedirects());
+        assertFalse(sent.getUseCaches());
+        assertTrue(sent.disconnected);
+    }
+
+    @Test
+    public void anyStatusAnswers() throws Exception {
+        answer("https://x.cdn.example.com/gone", 404, "not here");
+        answer("https://api.example.com/boom", 500, "");
+
+        assertEquals("not here", JsFetch.get("https://x.cdn.example.com/gone", HOSTS).text);
+        assertEquals(500, JsFetch.get("https://api.example.com/boom", HOSTS).status);
+    }
+
+    @Test
+    public void refusesEverythingElseBeforeConnecting() {
+        for (String url : new String[] {"http://api.example.com/", "https://evil.com/", "https://cdn.example.com/",
+                "https://api.example.com.evil.com/", "https://api.example.com@evil.com/",
+                "https://user@api.example.com/", "https://api.example.com:8443/", "https://api.example.com./",
+                "https://127.0.0.1/", "https://[::1]/", "https://localhost/", "https://spotify.com/",
+                "https://api_x.cdn.example.com/", "file:///etc/hosts", "content://x", "data:text/plain,x",
+                "//api.example.com/x", "api.example.com", "https://api.example.com\\@evil.com/", "https:// api"}) {
+            refused(url, HOSTS);
+        }
+        refused("https://api.example.com/", List.of());
+        assertTrue("nothing was opened", opened.isEmpty());
+    }
+
+    @Test
+    public void followsUpToThreeRedirectsCheckingEachHop() throws Exception {
+        redirect("https://api.example.com/1", 301, "/2");
+        redirect("https://api.example.com/2", 302, "https://a.cdn.example.com/3");
+        redirect("https://a.cdn.example.com/3", 307, "4");
+        answer("https://a.cdn.example.com/4", 200, "there");
+
+        assertEquals("there", JsFetch.get("https://api.example.com/1", HOSTS).text);
+        assertEquals(4, opened.size());
+
+        redirect("https://a.cdn.example.com/4", 308, "/5");
+        refused("https://api.example.com/1", HOSTS, "Too many redirects");
+    }
+
+    @Test
+    public void aRedirectOffTheGrantOrOffHttpsIsRefused() {
+        redirect("https://api.example.com/out", 302, "https://evil.com/steal");
+        redirect("https://api.example.com/down", 302, "http://api.example.com/x");
+        redirect("https://api.example.com/protocol-relative", 302, "//evil.com/x");
+        redirect("https://api.example.com/junk", 302, "http://[");
+
+        refused("https://api.example.com/out", HOSTS, "evil.com");
+        refused("https://api.example.com/down", HOSTS, "https");
+        refused("https://api.example.com/protocol-relative", HOSTS, "evil.com");
+        refused("https://api.example.com/junk", HOSTS, "URL");
+        assertEquals("only the first hop of each", 4, opened.size());
+    }
+
+    @Test
+    public void anAnswerOverFourMiBIsRefused() {
+        Fake declared = answer("https://api.example.com/declared", 200, "");
+        declared.length = JsFetch.MAX_BYTES + 1L;
+        answer("https://api.example.com/streamed", 200, "x".repeat(JsFetch.MAX_BYTES + 1));
+
+        refused("https://api.example.com/declared", HOSTS, "4 MiB");
+        refused("https://api.example.com/streamed", HOSTS, "Too large");
+    }
+
+    @Test
+    public void aUrlSpotifyHasCookiesForIsNotRequested() throws Exception {
+        CookieManager jar = new CookieManager();
+        HttpCookie cookie = new HttpCookie("session", "secret");
+        cookie.setDomain("api.example.com");
+        cookie.setPath("/");
+        cookie.setVersion(0);
+        jar.getCookieStore().add(URI.create("https://api.example.com/"), cookie);
+        CookieHandler.setDefault(jar);
+        answer("https://x.cdn.example.com/", 200, "fine");
+
+        refused("https://api.example.com/", HOSTS, "cookies");
+        assertTrue(opened.isEmpty());
+        assertEquals("another host has none", "fine", JsFetch.get("https://x.cdn.example.com/", HOSTS).text);
+
+        redirect("https://x.cdn.example.com/over", 302, "https://api.example.com/");
+        refused("https://x.cdn.example.com/over", HOSTS, "cookies");
+    }
+
+    @Test
+    public void aUrlSpotifyWouldSignInToIsNotRequested() {
+        Authenticator.setDefault(new Authenticator() {
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication("me", "secret".toCharArray());
+            }
+        });
+
+        refused("https://api.example.com/", HOSTS, "password");
+        assertTrue(opened.isEmpty());
+    }
+
+    private Fake answer(String url, int status, String body) {
+        Fake fake = new Fake(null);
+        fake.status = status;
+        fake.body = body.getBytes(UTF_8);
+        answers.put(url, fake);
+        return fake;
+    }
+
+    private void redirect(String url, int status, String location) {
+        answer(url, status, "").location = location;
+    }
+
+    private static void refused(String url, List<String> hosts) {
+        refused(url, hosts, "");
+    }
+
+    private static void refused(String url, List<String> hosts, String why) {
+        try {
+            JsFetch.get(url, hosts);
+            fail(url);
+        } catch (IOException expected) {
+            assertTrue(url + ": " + expected.getMessage(), expected.getMessage().contains(why));
+        }
+    }
+
+    private static final class Fake extends HttpURLConnection {
+        int status;
+        byte[] body;
+        String location;
+        long length = -1;
+        boolean disconnected;
+        final Map<String, String> headers = new HashMap<>();
+
+        Fake(URL url) {
+            super(url);
+        }
+
+        Fake on(URL url) {
+            Fake copy = new Fake(url);
+            copy.status = status;
+            copy.body = body;
+            copy.location = location;
+            copy.length = length;
+            return copy;
+        }
+
+        @Override public void setRequestProperty(String name, String value) {
+            headers.put(name, value);
+        }
+
+        @Override public int getResponseCode() {
+            return status;
+        }
+
+        @Override public String getHeaderField(String name) {
+            return "Location".equals(name) ? location : null;
+        }
+
+        @Override public long getContentLengthLong() {
+            return length;
+        }
+
+        @Override public InputStream getInputStream() throws IOException {
+            if (status >= 400) throw new IOException("HTTP " + status);
+            return new ByteArrayInputStream(body);
+        }
+
+        @Override public InputStream getErrorStream() {
+            return status >= 400 && body.length > 0 ? new ByteArrayInputStream(body) : null;
+        }
+
+        @Override public void connect() {}
+
+        @Override public void disconnect() {
+            disconnected = true;
+        }
+
+        @Override public boolean usingProxy() {
+            return false;
+        }
+    }
+}
