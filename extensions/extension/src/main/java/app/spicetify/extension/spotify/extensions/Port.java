@@ -61,10 +61,17 @@ class Port {
     /** One menu action: its title, and what a tap does, on the main thread, with Spotify's Activity. */
     static final class Action {
         final String title;
+        /** Under the title: a community extension's name, else null. */
+        final String subtitle;
         final Consumer<Activity> run;
 
         Action(String title, Consumer<Activity> run) {
+            this(title, null, run);
+        }
+
+        Action(String title, String subtitle, Consumer<Activity> run) {
             this.title = title;
+            this.subtitle = subtitle;
             this.run = run;
         }
     }

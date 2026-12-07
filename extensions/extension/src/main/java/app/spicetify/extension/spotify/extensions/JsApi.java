@@ -66,6 +66,8 @@ final class JsApi {
 
     private static final class Session {
         final String id;
+        /** What this session runs; a reinstall under the same id makes another. */
+        final JsInstalls.Installed extension;
         final String name;
         final JsManifest.Grant grant;
         final TrashBin.Guard guard = new TrashBin.Guard();
@@ -80,10 +82,11 @@ final class JsApi {
         Dialog sheet;
         volatile boolean stopped;
 
-        Session(String id, String name, JsManifest.Grant grant) {
-            this.id = id;
-            this.name = name;
-            this.grant = grant;
+        Session(JsInstalls.Installed extension) {
+            this.id = extension.source.id;
+            this.extension = extension;
+            this.name = extension.manifest.name;
+            this.grant = extension.grant;
         }
     }
 
@@ -153,7 +156,7 @@ final class JsApi {
     void start(JsInstalls.Installed extension) {
         String id = extension.source.id;
         stop(id);
-        sessions.put(id, new Session(id, extension.manifest.name, extension.grant));
+        sessions.put(id, new Session(extension));
         listen();
     }
 
@@ -244,7 +247,10 @@ final class JsApi {
             case "library.list": library(session, reply); break;
             case "library.tracks": tracks(session, args, reply); break;
             case "catalog.lookup": lookup(args, reply); break;
-            case "storage.get": reply.ok(installs.stored(session.id, key(args))); break;
+            case "storage.get":
+                current(session);
+                reply.ok(installs.stored(session.id, key(args)));
+                break;
             case "storage.set": store(session, args, reply); break;
             case "ui.toast": toast(session, args, reply); break;
             case "ui.status":
@@ -518,6 +524,7 @@ final class JsApi {
     }
 
     private void store(Session session, JSONArray args, Reply reply) throws Refused, IOException {
+        current(session);
         installs.store(session.id, key(args), args.opt(1));
         if (!session.flushDue) {
             session.flushDue = true;
@@ -690,6 +697,11 @@ final class JsApi {
         Refused(String message) {
             super(message);
         }
+    }
+
+    /** The storage is the installed extension's, not what an earlier one of the same id still runs. */
+    private void current(Session session) throws Refused {
+        if (installs.get(session.id) != session.extension) throw new Refused("It was replaced");
     }
 
     private static void need(Session session, String permission) throws Refused {

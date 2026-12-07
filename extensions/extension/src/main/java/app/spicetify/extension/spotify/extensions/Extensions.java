@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 
 /**
@@ -22,11 +23,12 @@ public final class Extensions {
     public static final String HIDE_PODCASTS = "hide_podcasts";
 
     /** Every extension, in the order Spicetify settings lists them. Only {@link #add} fills it. */
-    static final List<Port> PORTS = new ArrayList<>();
+    static final List<Port> PORTS = new CopyOnWriteArrayList<>();
     private static final String PREFERENCES = "spicetify_extensions";
     private static final Map<String, SwitchListener> SWITCHES = new ConcurrentHashMap<>();
     private static final Map<String, String> STATUS = new ConcurrentHashMap<>();
     private static volatile Context appContext;
+    private static boolean loaded; // guarded by Extensions.class
 
     // Each extension is added and registers its switch listener in a try of its own, so one that
     // throws can't stop the others or reach Spotify.
@@ -97,11 +99,16 @@ public final class Extensions {
 
     private Extensions() {}
 
-    /** Lists a new extension and has {@link #setOn} and {@link #startEnabled} tell it. */
+    /** Lists an extension, replacing one of the same id, and has {@link #setOn} and {@link #startEnabled} tell it. */
     static void add(Supplier<Port> port) {
         try {
             Port added = port.get();
-            PORTS.add(added);
+            synchronized (PORTS) {
+                int at = 0;
+                while (at < PORTS.size() && !PORTS.get(at).id.equals(added.id)) at++;
+                if (at < PORTS.size()) PORTS.set(at, added);
+                else PORTS.add(added);
+            }
             onSwitch(added.id, added::onSwitch);
         } catch (Throwable e) {
             Log.w("Spicetify", "Couldn't add an extension", e);
@@ -126,7 +133,8 @@ public final class Extensions {
     /** The extensions only Android has: no desktop Marketplace lists them, so the Extensions tab lists them first. */
     public static List<String> androidOnly() {
         List<String> ids = new ArrayList<>();
-        for (Port port : PORTS) if (port.source == null) ids.add(port.id);
+        // The tab lists community extensions on their own, from the registry.
+        for (Port port : PORTS) if (port.source == null && !(port instanceof JsPort)) ids.add(port.id);
         return ids;
     }
 
@@ -157,6 +165,7 @@ public final class Extensions {
 
     /** The extensions that are on, in the order Spicetify settings lists them. */
     public static List<String> enabled(Context context) {
+        load(context);
         List<String> on = new ArrayList<>();
         for (Port port : PORTS) if (isOn(context, port.id)) on.add(port.id);
         return on;
@@ -181,8 +190,20 @@ public final class Extensions {
 
     /** Starts every extension that is on. The bridge calls this once Spotify's core is up. */
     static void startEnabled(Context context) {
+        load(context);
         for (Map.Entry<String, SwitchListener> entry : SWITCHES.entrySet()) {
             if (isOn(context, entry.getKey())) tell(entry.getKey(), entry.getValue(), context, true);
+        }
+    }
+
+    /** Adds the installed community extensions, once, before anything lists or starts the extensions. */
+    static synchronized void load(Context context) {
+        if (loaded) return;
+        loaded = true;
+        try {
+            JsPort.load(context);
+        } catch (Throwable e) {
+            Log.w("Spicetify", "Couldn't load the community extensions", e);
         }
     }
 
