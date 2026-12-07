@@ -66,6 +66,7 @@ public final class Extensions {
         add(PlayWithoutContext::new);
         add(ContextSwitcher::new);
         add(LuckyLp::new);
+        add(Autoplay::new);
 
         try {
             TrashBin.register();
