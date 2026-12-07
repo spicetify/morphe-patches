@@ -136,7 +136,9 @@ local.properties
 *.jks
 .morphe-data/
 .worktrees/
-/docs/
+/docs/*
+# The author guide for JavaScript extensions is published with the registry.
+!/docs/extensions.md
 
 # Local caches from the APK analysis skill
 .agents/skills/**/__pycache__/

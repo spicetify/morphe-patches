@@ -195,7 +195,8 @@ val extensionsPatch = bytecodePatch(
         "Skip by duration, Skip after timestamp, AI Band Blocker, Basify, SkipStats, Session Stats, Star " +
         "Ratings, Writeify, Playlists with this song, Playlist intersection, Find duplicate tracks, All of " +
         "Artist, Play without Context, Context Switcher, LuckyLP, Autoplay, Weighted Playlists, Bookmark, " +
-        "Loopy Loop, Skip song part, Play Next and Queue Time.",
+        "Loopy Loop, Skip song part, Play Next and Queue Time. On Android 8 and later it also runs community " +
+        "extensions written in JavaScript, in a sandbox.",
     default = true,
 ) {
     compatibleWith(spotifyCompatibility)

@@ -1,0 +1,47 @@
+name: Registry
+
+# Checks registry/extensions.json. It runs on outside pull requests, so its token can only read,
+# and the checker runs nothing from them or from a listed repository.
+on:
+  pull_request:
+  schedule:
+    - cron: '17 5 * * *' # daily, to catch a listed repository that was renamed, transferred or deleted
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The base branch's checker (main's own on the daily run), so a pull request that edits it
+      # doesn't change what runs. One that edits this workflow does, so review has to look for that.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Check out the pull request's registry
+        uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          path: pr
+          sparse-checkout: registry
+          persist-credentials: false
+      - name: Check the registry
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the checker sends it to api.github.com only
+        run: |
+          if [ ! -f scripts/check-registry.py ]; then
+            echo "::warning::The base branch has no registry checker yet, so nothing was checked."
+            exit 0
+          fi
+          # git show gives the bytes that raw.githubusercontent.com will serve, and follows no link.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git -C pr show HEAD:registry/extensions.json > "$RUNNER_TEMP/extensions.json"
+            python3 -I scripts/check-registry.py "$RUNNER_TEMP/extensions.json" --base registry/extensions.json
+          else
+            git show HEAD:registry/extensions.json > "$RUNNER_TEMP/extensions.json"
+            python3 -I scripts/check-registry.py "$RUNNER_TEMP/extensions.json"
+          fi
