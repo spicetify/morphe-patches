@@ -109,7 +109,7 @@ It sits in your repository, beside the script.
 | `name`, `description`, `version` | yes | up to 50, 300 and 20 characters |
 | `script` | yes | relative path under the manifest's folder, only `A-Z a-z 0-9 . _ / -`, no `..`; UTF-8, up to 512 KiB |
 | `permissions` | no | from `player.read`, `player.control`, `library.read` |
-| `hosts` | no | up to 8 lowercase names of two labels or more, `*.` allowed in front. No IP addresses, ports, `localhost`, `.local`, `.internal`, `.lan`, `.home.arpa`, or Spotify's domains (`spotify.com`, `spotify.net`, `spoti.fi`, `scdn.co`, `spotifycdn.com`) |
+| `hosts` | no | up to 8 lowercase names of two labels or more, `*.` allowed in front. No IP addresses, ports, `localhost`, `.local`, `.internal`, `.lan`, `.home.arpa`, or Spotify's domains (`spotify.com`, `spotify.net`, `spoti.fi`, `spotify.link`, `spotify.app.link`, `scdn.co`, `spotifycdn.com`) |
 | `menus` | no | up to 4: `id`, `on` (a list of `track`, `artist`, `playlist`), `title` up to 40 |
 | `settings` | no | up to 20: `id`, `type` (`toggle`, `text`, `button`), `title` up to 60, `description` up to 200, `default`; text values up to 2,000 |
 
@@ -221,7 +221,7 @@ row description. 200 characters for `toast` and `status`, 10,000 for `copy`. 10,
 - **Staying responsive.** The app pings every 30 seconds. An extension that misses two answers in a
   row, 10 seconds each, is stopped until it's switched off and on, so never loop without yielding.
   A worker that sends over 1,000 messages in a second is stopped too, and a call whose arguments
-  take over 1 MiB as JSON is dropped.
+  take over 1 MiB as JSON is refused: its promise rejects.
 
 ### Fetch
 

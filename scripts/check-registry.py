@@ -22,7 +22,8 @@ KIB = 1024
 PERMISSIONS = ("player.read", "player.control", "library.read")
 # Local names, then Spotify's own domains. Each also covers its subdomains.
 BANNED_HOSTS = ("localhost", "local", "internal", "lan", "home.arpa",
-                "spotify.com", "spotify.net", "spoti.fi", "scdn.co", "spotifycdn.com")
+                "spotify.com", "spotify.net", "spoti.fi", "spotify.link",
+                "spotify.app.link", "scdn.co", "spotifycdn.com")
 # Two labels or more. The last one starts with a letter, as every TLD does and no form of IP address does.
 HOST = re.compile(r"(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
 
