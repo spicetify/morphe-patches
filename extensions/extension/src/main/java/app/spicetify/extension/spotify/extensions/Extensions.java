@@ -64,6 +64,7 @@ public final class Extensions {
         add(FindDuplicateTracks::new);
         add(AllOfArtist::new);
         add(PlayWithoutContext::new);
+        add(ContextSwitcher::new);
 
         try {
             TrashBin.register();
