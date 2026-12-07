@@ -18,20 +18,22 @@ function script(name) {
 const MiB = 1 << 20;
 
 /** The prelude in a fake worker: what it posts, and a way to send it messages. */
-function worker(authorScript = "") {
+function worker(authorScript = "", globals = {}) {
   const posted = [];
   const listeners = {};
   const self = {
     postMessage: (message) => posted.push(JSON.parse(message)),
     addEventListener: (type, listener) => (listeners[type] ??= []).push(listener),
+    ...globals,
   };
   self.self = self;
   const context = vm.createContext(self);
-  vm.runInContext(script("PRELUDE") + "\n" + authorScript, context);
+  const result = vm.runInContext(script("PRELUDE") + "\n" + authorScript, context);
   const emit = (type, event) => (listeners[type] ?? []).forEach((listener) => listener(event));
   return {
     posted,
     context,
+    result,
     receive: (data) => emit("message", { data }),
     emit,
     spicetify: self.spicetify,
@@ -134,6 +136,13 @@ test("only the four events can be heard", () => {
   }
 });
 
+test("the prelude takes away nested workers and WebTransport", () => {
+  const w = worker('typeof Worker + typeof SharedWorker + typeof WebTransport', {
+    Worker: function () {}, SharedWorker: function () {}, WebTransport: function () {},
+  });
+  assert.equal(w.result, "undefinedundefinedundefined");
+});
+
 test("replies the prelude didn't ask for are ignored", () => {
   const w = worker();
   w.receive({ reply: 99, ok: 1 });
@@ -215,6 +224,19 @@ test("starting a key again replaces its worker, and a stale one is silent", () =
   assert.equal(h.messages.length, 1);
 });
 
+test("errors are cut short and count against the flood limit", () => {
+  const h = host();
+  h.run('start("one", "data:a")');
+  const [one] = h.workers;
+  const error = (message) => one.onerror({ message, preventDefault: () => {} });
+  error("x".repeat(10_000));
+  assert.equal(h.failures[0][1].length, 200);
+  for (let i = 0; i < 999; i++) error("again");
+  error("one too many");
+  assert.equal(one.terminated, true);
+  assert.equal(h.failures.at(-1)[1], "Sent too many messages");
+});
+
 test("errors reach Java, and the worker that can't be made fails", () => {
   const h = host();
   h.run('start("one", "data:a"); start("two", "data:bad")');
@@ -227,8 +249,9 @@ test("errors reach Java, and the worker that can't be made fails", () => {
 /** The probe in a fake worker with the given globals. */
 async function probe(globals) {
   const posted = [];
-  const context = vm.createContext({ postMessage: (message) => posted.push(JSON.parse(message)), ...globals },
-    { codeGeneration: { strings: false } });
+  const self = { postMessage: (message) => posted.push(JSON.parse(message)), ...globals };
+  self.self = self;
+  const context = vm.createContext(self, { codeGeneration: { strings: false } });
   vm.runInContext(script("PROBE"), context);
   await settle();
   await settle();
@@ -247,17 +270,21 @@ test("the probe names everything that's open", async () => {
   const openDb = { open: () => { const request = {}; setImmediate(() => request.onsuccess()); return request; } };
   const found = [];
   const posted = [];
-  const context = vm.createContext({
+  const self = {
     postMessage: (message) => posted.push(JSON.parse(message)),
     fetch: () => Promise.resolve({}),
     indexedDB: openDb,
     importScripts: () => {},
     SpicetifyHost: {},
-  });
+  };
+  self.self = self;
+  // One that can't be deleted, as on a platform where the prelude's removal wouldn't work.
+  Object.defineProperty(self, "Worker", { value: function () {} });
+  const context = vm.createContext(self);
   vm.runInContext(script("PROBE"), context);
   for (let i = 0; i < 5; i++) await settle();
   found.push(...posted[0].probe);
-  assert.deepEqual(found, ["eval", "Function", "importScripts", "fetch", "IndexedDB", "SpicetifyHost"]);
+  assert.deepEqual(found, ["Worker", "eval", "Function", "importScripts", "fetch", "IndexedDB", "SpicetifyHost"]);
 });
 
 test("no IndexedDB at all is closed too", async () => {

@@ -28,34 +28,37 @@ final class JsScripts {
               entry.worker.terminate();
             }
 
+            function flooded(key, entry) {
+              const now = performance.now();
+              if (now - entry.since >= 1000) {
+                entry.since = now;
+                entry.count = 0;
+              }
+              if (++entry.count <= 1000) return false;
+              stop(key);
+              SpicetifyHost.failed(key, "Sent too many messages");
+              return true;
+            }
+
             function start(key, url) {
               stop(key);
               let worker;
               try {
                 worker = new Worker(url);
               } catch (error) {
-                SpicetifyHost.failed(key, String(error));
+                SpicetifyHost.failed(key, String(error).slice(0, 200));
                 return;
               }
               const entry = { worker, since: 0, count: 0 };
               workers.set(key, entry);
               worker.onmessage = ({ data }) => {
-                if (workers.get(key) !== entry) return;
-                const now = performance.now();
-                if (now - entry.since >= 1000) {
-                  entry.since = now;
-                  entry.count = 0;
-                }
-                if (++entry.count > 1000) {
-                  stop(key);
-                  SpicetifyHost.failed(key, "Sent too many messages");
-                  return;
-                }
+                if (workers.get(key) !== entry || flooded(key, entry)) return;
                 if (typeof data === "string" && data.length <= 1048576) SpicetifyHost.message(key, data);
               };
               worker.onerror = (event) => {
                 event.preventDefault();
-                if (workers.get(key) === entry) SpicetifyHost.failed(key, String(event.message || "Script error"));
+                if (workers.get(key) !== entry || flooded(key, entry)) return;
+                SpicetifyHost.failed(key, String(event.message || "Script error").slice(0, 200));
               };
             }
 
@@ -69,6 +72,8 @@ final class JsScripts {
     static final String PRELUDE = """
             (() => {
               "use strict";
+              // A nested data: worker would run fetched text, as eval would, and WebTransport may skip the CSP.
+              for (const name of ["Worker", "SharedWorker", "WebTransport"]) delete self[name];
               const post = self.postMessage.bind(self);
               const stringify = JSON.stringify;
               const send = (message) => post(stringify(message));
@@ -176,13 +181,19 @@ final class JsScripts {
             """;
 
     /**
-     * Checks that a worker here can't run strings as code, reach the network or storage, or see Java. It
-     * posts what it could do, and no extension runs unless that's nothing.
+     * Checks that a worker here can't run strings as code, reach the network or storage, or see Java, and
+     * that what the prelude removes stays removed. It posts what it could do, and no extension runs unless
+     * that's nothing.
      */
     static final String PROBE = """
             (async () => {
               const open = [];
+              for (const name of ["Worker", "SharedWorker", "WebTransport"]) {
+                delete self[name];
+                if (name in self) open.push(name);
+              }
               try { (0, eval)("1"); open.push("eval"); } catch (error) {}
+              try { await import("data:text/javascript,1"); open.push("import"); } catch (error) {}
               try { new Function("return 1")(); open.push("Function"); } catch (error) {}
               try { importScripts("data:text/javascript,1"); open.push("importScripts"); } catch (error) {}
               try { await fetch("data:,x"); open.push("fetch"); } catch (error) {}
