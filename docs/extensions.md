@@ -76,6 +76,8 @@ An extension is rejected, or removed later, for:
 
 The reviewer goes through this list:
 
+- [ ] It changes only `registry/extensions.json`: a pull request runs its own copy of the registry
+      workflow, so one that edits it can pass anything.
 - [ ] CI's registry check passes.
 - [ ] I can read the whole script.
 - [ ] Each permission and host is needed for what the description says, and I know who runs each

@@ -199,7 +199,7 @@ def check_listing(entry, fetch, token):
         f"  permissions: {', '.join(manifest.get('permissions') or []) or 'none'}",
         f"  hosts: {', '.join(manifest.get('hosts') or []) or 'none'}",
         f"  menu and setting titles: {safe(titles)}",
-        f"  script: https://github.com/{repo}/blob/{branch}/{folder}{manifest['script']} ({len(script)} bytes)"))
+        f"  script: https://github.com/{repo}/blob/refs/heads/{branch}/{folder}{manifest['script']} ({len(script)} bytes)"))
 
 
 def read(path):

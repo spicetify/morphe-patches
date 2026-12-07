@@ -251,6 +251,8 @@ public class JsManifestTest {
         assertEquals("https://raw.githubusercontent.com/someone/tools/refs/heads/main/a.js", plain.url("a.js"));
         assertEquals("https://raw.githubusercontent.com/someone/tools/refs/heads/dev/x/y/a.js",
                 JsManifest.unlisted("someone/tools/x/y@dev").url("a.js"));
+        assertEquals("https://github.com/someone/tools/tree/refs/heads/dev/x/y",
+                JsManifest.unlisted("someone/tools/x/y@dev").page());
         for (String typed : new String[] {"", "tools", "https://github.com/a/b", "a/b@../c", "a/b/..", "a/..", "a/b@"}) {
             assertNull(typed, JsManifest.unlisted(typed));
         }

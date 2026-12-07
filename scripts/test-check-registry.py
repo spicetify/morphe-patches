@@ -161,7 +161,7 @@ class ListingTest(unittest.TestCase):
         self.assertEqual(self.fetched, [(API, "read-only"), (RAW + "spicetify-android.json", None),
                                         (RAW + "main.js", None)])
         self.assertIn("permissions: player.read, player.control", output)
-        self.assertIn("https://github.com/someone/skip-short/blob/main/main.js", output)
+        self.assertIn("https://github.com/someone/skip-short/blob/refs/heads/main/main.js", output)
 
     def test_a_folder_holds_the_manifest_and_its_script(self):
         raw = "https://raw.githubusercontent.com/someone/tools/refs/heads/main/android/weighted/"

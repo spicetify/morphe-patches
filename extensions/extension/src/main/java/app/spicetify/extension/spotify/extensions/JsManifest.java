@@ -283,9 +283,9 @@ public final class JsManifest {
             return (PADDING.matcher(name).replaceAll(" ").trim() + " (by " + owner() + ")").trim();
         }
 
-        /** The folder on GitHub, for "Open on GitHub". */
+        /** The folder on GitHub, for "Open on GitHub": at the branch, as {@link #url} reads it. */
         public String page() {
-            return "https://github.com/" + repo + "/tree/" + branch + (dir == null ? "" : "/" + dir);
+            return "https://github.com/" + repo + "/tree/refs/heads/" + branch + (dir == null ? "" : "/" + dir);
         }
 
         /** A file beside the manifest, at the branch, never a tag of the same name. */
