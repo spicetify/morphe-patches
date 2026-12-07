@@ -56,8 +56,11 @@ private const val LIBRARY_HEADER = "spotify/your_library/esperanto/proto/YourLib
 // keep no constants: the playlist query's BoolPredicate (4, 3, 7 and 6), and Your Library's Filter
 // (PLAYLIST 2, ALBUM 0) and LinkType (TRACK 4).
 internal val esperantoFieldNumbers = mapOf(
-    "Lcom/spotify/player/esperanto/proto/EsContextPlayerState\$ContextPlayerState;" to
-        mapOf("CONTEXT_URI" to 2, "TRACK" to 7),
+    "Lcom/spotify/player/esperanto/proto/EsContextPlayerState\$ContextPlayerState;" to mapOf(
+        "TIMESTAMP" to 1, "CONTEXT_URI" to 2, "TRACK" to 7, "PLAYBACK_SPEED" to 10, "POSITION_AS_OF_TIMESTAMP" to 11,
+        "DURATION" to 12, "IS_PAUSED" to 14,
+    ),
+    "Lcom/spotify/player/esperanto/proto/EsOptional\$OptionalDouble;" to mapOf("VALUE" to 1),
     "Lcom/spotify/player/esperanto/proto/EsProvidedTrack\$ProvidedTrack;" to mapOf("CONTEXT_TRACK" to 1),
     "Lcom/spotify/player/esperanto/proto/EsContextTrack\$ContextTrack;" to mapOf("URI" to 1, "UID" to 2, "METADATA" to 3),
     "Lcom/spotify/player/esperanto/proto/EsGetStateRequest\$GetStateRequest;" to
