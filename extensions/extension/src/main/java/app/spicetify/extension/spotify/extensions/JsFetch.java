@@ -6,10 +6,13 @@ import java.io.InputStream;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -20,9 +23,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * {@code spicetify.fetch}: an https GET to a host the user granted, and nothing else. No cookies and no
- * authorization, a fixed User-Agent, each redirect checked like the first URL, 4 MiB and 60 s at most.
- * Any HTTP status is an answer; a refusal, a network error or a cap throws. Only a {@link Refused}'s words
- * reach the script: others can name the phone's own addresses.
+ * authorization, a fixed User-Agent, each redirect checked like the first URL, no name that points into the
+ * phone's own network, 4 MiB and 60 s at most. Any HTTP status is an answer; a refusal, a network error or a
+ * cap throws. Only a {@link Refused}'s words reach the script: others can name the phone's own addresses.
  */
 final class JsFetch {
     static final int MAX_BYTES = 4 * 1024 * 1024;
@@ -32,11 +35,17 @@ final class JsFetch {
 
     /** Opens connections; tests replace it with a fake. */
     static Opener opener = url -> (HttpURLConnection) url.openConnection();
+    /** Finds a name's addresses; tests replace it. */
+    static Resolver resolver = InetAddress::getAllByName;
     /** Two requests at a time across all extensions; the rest wait their turn. */
     static final ThreadPoolExecutor POOL = pool();
 
     interface Opener {
         HttpURLConnection open(URL url) throws IOException;
+    }
+
+    interface Resolver {
+        InetAddress[] addresses(String host) throws UnknownHostException;
     }
 
     static final class Response {
@@ -67,6 +76,7 @@ final class JsFetch {
         URI uri = allowed(url, hosts);
         for (int redirects = 0; ; redirects++) {
             refuseCredentials(uri);
+            refuseLocal(uri.getHost());
             long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (left <= 0) throw new Refused("It took over 60 s");
             HttpURLConnection connection = opener.open(uri.toURL());
@@ -153,6 +163,28 @@ final class JsFetch {
         if (Authenticator.requestPasswordAuthentication(uri.getHost(), null, 443, "https", null, "basic") != null) {
             throw new Refused("Spotify has a password for " + uri.getHost() + ", so it isn't fetched");
         }
+    }
+
+    /**
+     * A public name can stand for an address in the phone's own network, as 192.168.1.1.nip.io does, and how a
+     * request to one fails says whether something answers there. So what a name stands for is checked too.
+     */
+    private static void refuseLocal(String host) throws IOException {
+        for (InetAddress address : resolver.addresses(host)) {
+            if (local(address)) throw new Refused(host + " points into your own network, so it isn't fetched");
+        }
+    }
+
+    private static boolean local(InetAddress address) throws UnknownHostException {
+        byte[] bytes = address.getAddress();
+        // ::ffff:a.b.c.d connects as the IPv4 address a.b.c.d.
+        if (bytes.length == 16 && bytes[10] == -1 && bytes[11] == -1 && Arrays.equals(Arrays.copyOf(bytes, 10), new byte[10])) {
+            return local(InetAddress.getByAddress(Arrays.copyOfRange(bytes, 12, 16)));
+        }
+        return address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress()
+                // fc00::/7, IPv6's private addresses, and 100.64.0.0/10, which carriers and VPNs such as Tailscale use.
+                || (bytes.length == 16 ? (bytes[0] & 0xfe) == 0xfc : bytes[0] == 100 && (bytes[1] & 0xc0) == 64);
     }
 
     private static ThreadPoolExecutor pool() {

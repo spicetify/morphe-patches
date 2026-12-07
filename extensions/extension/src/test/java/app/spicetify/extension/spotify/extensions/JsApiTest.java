@@ -63,6 +63,7 @@ public class JsApiTest {
     private final List<Object[]> events = new CopyOnWriteArrayList<>();
     private final JsInstalls.Fetcher fetcher = JsInstalls.fetcher;
     private final JsFetch.Opener opener = JsFetch.opener;
+    private final JsFetch.Resolver resolver = JsFetch.resolver;
     private JsApi api;
     private String name = "Skip short";
     private int calls;
@@ -73,6 +74,7 @@ public class JsApiTest {
         Extensions.setAppContext(context);
         PlayerBridge.attach(router);
         JsInstalls.forget();
+        JsFetch.resolver = host -> new java.net.InetAddress[] {java.net.InetAddress.getByName("93.184.215.14")};
         api = new JsApi(context, JsInstalls.of(context), new Handler(Looper.getMainLooper()), new JsApi.Out() {
             @Override public void reply(String id, JSONObject message) {
                 replies.add(message);
@@ -92,6 +94,7 @@ public class JsApiTest {
         TrashBin.clear(context);
         JsInstalls.fetcher = fetcher;
         JsFetch.opener = opener;
+        JsFetch.resolver = resolver;
         JsInstalls.forget();
     }
 

@@ -230,6 +230,8 @@ toast per 3 seconds.
 
 - `https` GET on port 443 to a granted host, with no user info in the URL.
 - At most 3 redirects, each checked like the first URL.
+- A name that resolves to a loopback, private, link-local or unique local address is refused, at
+  each hop.
 - No authorization header, no cookies, and a fixed User-Agent.
 - 4 MiB per answer, 15 s to connect and to read, 60 s in all.
 - 2 requests at a time across all extensions, and 60 a minute for each.

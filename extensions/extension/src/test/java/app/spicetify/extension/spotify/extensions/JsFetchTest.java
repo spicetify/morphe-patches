@@ -14,6 +14,8 @@ import java.net.CookieHandler;
 import java.net.CookieManager;
 import java.net.HttpCookie;
 import java.net.HttpURLConnection;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.PasswordAuthentication;
 import java.net.URI;
 import java.net.URL;
@@ -39,10 +41,19 @@ public class JsFetchTest {
     private final List<Fake> opened = new ArrayList<>();
     private final CookieHandler cookies = CookieHandler.getDefault();
     private final JsFetch.Opener opener = JsFetch.opener;
+    private final JsFetch.Resolver resolver = JsFetch.resolver;
+    /** Each name's addresses; any other name has a public one. */
+    private final Map<String, String[]> names = new HashMap<>();
 
     @Before
     public void fakeTheNetwork() {
         CookieHandler.setDefault(null);
+        JsFetch.resolver = host -> {
+            String[] found = names.getOrDefault(host, new String[] {"93.184.215.14"});
+            InetAddress[] addresses = new InetAddress[found.length];
+            for (int i = 0; i < found.length; i++) addresses[i] = InetAddress.getByName(found[i]);
+            return addresses;
+        };
         JsFetch.opener = url -> {
             Fake answer = answers.get(url.toString());
             // Recorded even without an answer, so "nothing was opened" means no request was tried.
@@ -56,6 +67,7 @@ public class JsFetchTest {
     @After
     public void restore() {
         JsFetch.opener = opener;
+        JsFetch.resolver = resolver;
         CookieHandler.setDefault(cookies);
         Authenticator.setDefault(null);
     }
@@ -192,6 +204,43 @@ public class JsFetchTest {
 
         refused("https://api.example.com/", HOSTS, "password");
         assertTrue(opened.isEmpty());
+    }
+
+    @Test
+    public void aNameThatStandsForAnAddressInThePhonesNetworkIsRefused() throws Exception {
+        for (String address : new String[] {"127.0.0.1", "0.0.0.0", "10.0.0.1", "172.16.0.1", "172.31.255.1",
+                "192.168.1.1", "169.254.1.1", "100.64.0.1", "100.127.255.1", "::1", "::", "fe80::1", "fec0::1",
+                "fc00::1", "fdff::1"}) {
+            names.put("api.example.com", new String[] {address});
+            refused("https://api.example.com/", HOSTS, "your own network");
+        }
+        names.put("api.example.com", new String[] {"93.184.215.14", "192.168.1.1"});
+        refused("https://api.example.com/", HOSTS, "your own network");
+        byte[] mapped = new byte[16]; // ::ffff:192.168.1.1, as a DNS answer can spell it
+        mapped[10] = mapped[11] = (byte) 0xff;
+        System.arraycopy(InetAddress.getByName("192.168.1.1").getAddress(), 0, mapped, 12, 4);
+        InetAddress spelled = Inet6Address.getByAddress(null, mapped, -1);
+        JsFetch.resolver = host -> new InetAddress[] {spelled};
+        refused("https://api.example.com/", HOSTS, "your own network");
+        assertTrue("nothing was opened", opened.isEmpty());
+    }
+
+    @Test
+    public void publicAddressesPassAndEachHopIsResolved() throws Exception {
+        answer("https://api.example.com/", 200, "fine");
+        for (String address : new String[] {"93.184.215.14", "172.32.0.1", "100.63.255.1", "100.128.0.1",
+                "192.169.0.1", "2606:4700::1111"}) {
+            names.put("api.example.com", new String[] {address});
+            assertEquals(address, "fine", JsFetch.get("https://api.example.com/", HOSTS).text);
+        }
+        names.remove("api.example.com");
+        redirect("https://api.example.com/in", 302, "https://192-168-1-1.cdn.example.com/");
+        names.put("192-168-1-1.cdn.example.com", new String[] {"192.168.1.1"});
+        opened.clear();
+
+        refused("https://api.example.com/in", HOSTS, "your own network");
+
+        assertEquals("only the first hop", 1, opened.size());
     }
 
     private Fake answer(String url, int status, String body) {
