@@ -60,6 +60,10 @@ final class Esperanto {
         boolean explicit;
         /** In Liked Songs, as the app reads it from the track. */
         boolean liked;
+        /** The names of the first artist, the album and the list playing, or null when the core gives none. */
+        String artistName;
+        String albumName;
+        String contextName;
 
         /** Where the item is at {@code now}, on {@link System#currentTimeMillis}' clock, as Spotify works it out. */
         long positionAt(long now) {
@@ -70,10 +74,11 @@ final class Esperanto {
     /**
      * {@code ContextPlayerState{1 timestamp, 2 context_uri, 7 track: ProvidedTrack{1 context_track}, 10
      * playback_speed: OptionalDouble, 11 position_as_of_timestamp: OptionalInt64, 12 duration:
-     * OptionalInt64, 14 is_paused}}; everything else is skipped.
+     * OptionalInt64, 14 is_paused, 22 context_metadata: map<string, string>}}; everything else is skipped.
      */
     static PlayerState parseState(byte[] contextPlayerState) throws IOException {
         PlayerState state = new PlayerState();
+        Map<String, String> contextMetadata = new TreeMap<>();
         Wire.Reader reader = new Wire.Reader(contextPlayerState);
         while (reader.next()) {
             switch (reader.field()) {
@@ -98,10 +103,14 @@ final class Esperanto {
                 case 14:
                     state.paused = reader.varint() != 0;
                     break;
+                case 22:
+                    readMetadataEntry(reader.message(), contextMetadata);
+                    break;
                 default:
                     reader.skip();
             }
         }
+        state.contextName = contextMetadata.get("context_description");
         return state;
     }
 
@@ -167,6 +176,8 @@ final class Esperanto {
         }
         state.title = metadata.get("title");
         state.albumUri = metadata.get("album_uri");
+        state.artistName = metadata.get("artist_name");
+        state.albumName = metadata.get("album_title");
         state.explicit = "true".equals(metadata.get("is_explicit"));
         state.liked = "true".equals(metadata.get("collection.in_collection"));
         state.advertisement = "true".equals(metadata.get("is_advertisement"));
