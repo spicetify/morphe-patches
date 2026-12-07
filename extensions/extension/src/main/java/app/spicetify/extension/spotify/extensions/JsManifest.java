@@ -427,7 +427,7 @@ public final class JsManifest {
         return true;
     }
 
-    private static String oneLine(String value) {
+    static String oneLine(String value) {
         return UNSEEN.matcher(value).replaceAll(" ").trim();
     }
 
