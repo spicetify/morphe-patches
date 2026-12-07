@@ -12,6 +12,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import app.spicetify.extension.spotify.extensions.SandboxChecks;
 import app.spicetify.extension.spotify.settings.SpicetifySettingsScreen;
 import java.io.IOException;
 
@@ -45,6 +46,15 @@ public final class DevelopmentActivity extends Activity {
         content.addView(label("Runs the production patch settings and server code in a separate app. "
                 + "Preferences and server credentials belong to this app. Spotify navigation, sharing, and Home hooks require testing in Spotify."));
         content.addView(button("Open patch settings", () -> SpicetifySettingsScreen.open(this)));
+        TextView sandbox = label("");
+        Button checks = button("Sandbox checks", () -> {});
+        checks.setOnClickListener(view -> {
+            checks.setEnabled(false);
+            sandbox.setText("About 5 minutes. The fetch check calls postman-echo.com.\n");
+            SandboxChecks.run(this, line -> sandbox.append(line + "\n"), () -> checks.setEnabled(true));
+        });
+        content.addView(checks);
+        content.addView(sandbox);
         content.addView(button("Refresh tracks", this::refreshTracks));
         scanStatus = label("");
         content.addView(scanStatus);
