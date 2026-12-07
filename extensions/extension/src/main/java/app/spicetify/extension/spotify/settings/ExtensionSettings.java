@@ -70,9 +70,10 @@ final class ExtensionSettings {
                     "Hide audiobooks on Home and in Search, and the Books and Authors filters in Your Library.",
                     HidePodcasts.audiobooksHidden(screen), (button, hidden) -> HidePodcasts.setAudiobooksHidden(screen, hidden));
         }
+        Extensions.settingsRows(id, rows, whileOn);
         rows.addView(whileOn);
         SpotifySheet sheet = new SpotifySheet(screen, Extensions.title(id), Extensions.description(id));
-        sheet.view(rows).secondary("Close");
+        sheet.scrolling(rows).secondary("Close");
         sheet.setOnDismissListener(closed -> screen.refresh());
         sheet.show();
     }
