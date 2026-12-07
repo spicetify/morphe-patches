@@ -23,6 +23,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :extensions:extension:testDebugUnitTest :extensions:extension:lintDebug :patches:test buildAndroid --no-daemon
+      - name: Test the extension sandbox's JavaScript
+        run: node --test scripts/test-js-sandbox.mjs
       - name: Test device check safeguards
         run: python3 scripts/test-device-check.py
       - name: Test artifact checker manifest rule
