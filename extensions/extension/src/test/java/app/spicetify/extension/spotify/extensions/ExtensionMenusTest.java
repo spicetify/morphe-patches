@@ -6,8 +6,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest.FakeRequest;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest.FakeRouter;
 import java.util.ArrayList;
@@ -19,9 +26,11 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE)
@@ -41,10 +50,15 @@ public class ExtensionMenusTest {
         Extensions.status(Extensions.SHUFFLE_PLUS, "not run");
     }
 
+    private final List<String> ran = new ArrayList<>();
+    private Port port;
+
     @After
     public void tearDown() {
         Extensions.setOn(context, Extensions.TRASH_BIN, false);
         Extensions.setOn(context, Extensions.SHUFFLE_PLUS, false);
+        Extensions.setOn(context, "test_menu", false);
+        Extensions.PORTS.remove(port);
     }
 
     @Test
@@ -200,6 +214,152 @@ public class ExtensionMenusTest {
 
         onBridge(() -> null); // runs after anything a tap posted
         assertEquals("only the stream: nothing listed or played", 1, router.requests.size());
+    }
+
+    // ---- Ports' actions ----
+
+    @Test
+    public void aPortThatIsOnAddsOneSpicetifyItemBesideTheTrashItem() {
+        Track track = new Track(new Metadata("spotify:track:a"));
+        Artist artist = new Artist(new Metadata("spotify:artist:z"));
+        addPort();
+        assertTrue("off, it adds nothing", ExtensionMenus.trackItems(track).isEmpty());
+
+        Extensions.setOn(context, "test_menu", true);
+        assertEquals(Collections.singletonList("more|Spicetify"), rows(ExtensionMenus.trackItems(track)));
+        assertEquals(Collections.singletonList("more|Spicetify"), rows(ExtensionMenus.artistItems(artist)));
+        assertTrue("no URI, no item", ExtensionMenus.trackItems(new Track(null)).isEmpty());
+
+        Extensions.setOn(context, Extensions.TRASH_BIN, true);
+        assertEquals(Arrays.asList("trash_song|Throw song to trash", "more|Spicetify"),
+                rows(ExtensionMenus.trackItems(track)));
+    }
+
+    @Test
+    public void theSpicetifyItemListsTheActionsAndATapRunsOneOnTheItem() {
+        ActivityTracker.install(context);
+        Robolectric.buildActivity(Activity.class).setup();
+        addPort();
+        Extensions.setOn(context, "test_menu", true);
+
+        ExtensionMenus.onTrackItem("more", new Track(new Metadata("spotify:track:a")));
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog sheet = ShadowDialog.getLatestDialog();
+        assertEquals(Arrays.asList("Spicetify", "Track action", "Cancel"), texts(sheet));
+        tap(sheet, "Track action");
+        assertFalse(sheet.isShowing());
+
+        ExtensionMenus.onArtistItem("more", new Artist(new Metadata("spotify:artist:z")));
+        shadowOf(Looper.getMainLooper()).idle();
+        tap(ShadowDialog.getLatestDialog(), "Artist action");
+
+        assertEquals(Arrays.asList("track spotify:track:a", "artist spotify:artist:z"), ran);
+    }
+
+    @Test
+    public void aPortsPlaylistActionMovesShufflePlusIntoTheSpicetifySheet() {
+        ActivityTracker.install(context);
+        Robolectric.buildActivity(Activity.class).setup();
+        addPort();
+        Extensions.setOn(context, Extensions.SHUFFLE_PLUS, true);
+        assertArrayEquals(new String[] {"shuffle_playlist", "Shuffle+ this playlist"},
+                ExtensionMenus.playlistItem("spotify:playlist:p"));
+
+        Extensions.setOn(context, "test_menu", true);
+        assertArrayEquals(new String[] {"more", "Spicetify"}, ExtensionMenus.playlistItem("spotify:playlist:p"));
+        assertNull("only lists get the playlist menu's item", ExtensionMenus.playlistItem("spotify:album:a"));
+        ExtensionMenus.onPlaylistItem("more", "spotify:collection:tracks");
+        shadowOf(Looper.getMainLooper()).idle();
+        Dialog sheet = ShadowDialog.getLatestDialog();
+        assertEquals(Arrays.asList("Spicetify", "Shuffle+ this playlist", "Playlist action", "Cancel"), texts(sheet));
+        tap(sheet, "Playlist action");
+
+        assertEquals("Liked Songs always comes as one URI",
+                Collections.singletonList("playlist " + Esperanto.LIKED_SONGS), ran);
+    }
+
+    @Test
+    public void aPortWhoseActionsThrowIsLeftOutAndAnActionThatThrowsBecomesItsStatus() {
+        ActivityTracker.install(context);
+        Robolectric.buildActivity(Activity.class).setup();
+        port = new Port("test_menu", null, "Broken", "A port that fails.") {
+            @Override
+            List<Action> trackActions(String uri) {
+                throw new IllegalStateException("no actions");
+            }
+
+            @Override
+            List<Action> artistActions(String uri) {
+                return Collections.singletonList(new Action("Break", activity -> {
+                    throw new IllegalStateException("broke");
+                }));
+            }
+        };
+        Extensions.add(() -> port);
+        Extensions.setOn(context, "test_menu", true);
+        Extensions.setOn(context, Extensions.TRASH_BIN, true);
+
+        assertEquals(Collections.singletonList("trash_song|Throw song to trash"),
+                rows(ExtensionMenus.trackItems(new Track(new Metadata("spotify:track:a")))));
+        assertEquals("Couldn't list its menu actions: java.lang.IllegalStateException: no actions",
+                Extensions.latestStatus("test_menu"));
+
+        ExtensionMenus.onArtistItem("more", new Artist(new Metadata("spotify:artist:z")));
+        shadowOf(Looper.getMainLooper()).idle();
+        tap(ShadowDialog.getLatestDialog(), "Break");
+        assertEquals("Break failed: java.lang.IllegalStateException: broke", Extensions.latestStatus("test_menu"));
+    }
+
+    /** A port with one action in each menu, which records the item it ran on. */
+    private void addPort() {
+        port = new Port("test_menu", null, "Menu port", "A port with menu actions.") {
+            @Override
+            List<Action> trackActions(String uri) {
+                return Collections.singletonList(new Action("Track action", activity -> ran.add("track " + uri)));
+            }
+
+            @Override
+            List<Action> artistActions(String uri) {
+                return Collections.singletonList(new Action("Artist action", activity -> ran.add("artist " + uri)));
+            }
+
+            @Override
+            List<Action> playlistActions(String uri) {
+                return Collections.singletonList(new Action("Playlist action", activity -> ran.add("playlist " + uri)));
+            }
+        };
+        Extensions.add(() -> port);
+    }
+
+    /** Every text in {@code sheet}, in order. */
+    private static List<String> texts(Dialog sheet) {
+        List<String> texts = new ArrayList<>();
+        for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
+            texts.add(view.getText().toString());
+        }
+        return texts;
+    }
+
+    /** Taps the row of {@code sheet} that shows {@code text}. */
+    private static void tap(Dialog sheet, String text) {
+        for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
+            if (!view.getText().toString().equals(text)) continue;
+            View row = view;
+            while (!row.hasOnClickListeners()) row = (View) row.getParent();
+            row.performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            return;
+        }
+        throw new AssertionError("No " + text + " in " + texts(sheet));
+    }
+
+    private static List<TextView> textViews(View view, List<TextView> found) {
+        if (view instanceof TextView) found.add((TextView) view);
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) textViews(group.getChildAt(i), found);
+        }
+        return found;
     }
 
     private static List<String> rows(List<String[]> items) {

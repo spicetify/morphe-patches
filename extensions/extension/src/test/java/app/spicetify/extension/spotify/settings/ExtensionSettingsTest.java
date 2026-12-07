@@ -5,15 +5,18 @@ import android.app.Dialog;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.Extensions;
+import app.spicetify.extension.spotify.extensions.ExtensionsTest;
 import app.spicetify.extension.spotify.extensions.HidePodcasts;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest;
 import app.spicetify.extension.spotify.extensions.TrashBin;
@@ -321,6 +324,44 @@ public class ExtensionSettingsTest {
             assertTrue("then Trash Bin, in the manifest's order",
                     visibleTexts(list.getAdapter().getView(2, null, list)).contains("Trash Bin"));
         }
+    }
+
+    @Test public void aPortsOwnRowsAreInItsSheet_theWhileOnOnesOnlyWhileItsOn() {
+        Runnable remove = ExtensionsTest.addPortWithRows();
+        try (var controller = root()) {
+            ExtensionSettings.open(screen(), "test_rows");
+            View sheet = decor();
+            assertTrue(row(sheet, "A row of its own").isShown());
+            View whileOn = row(sheet, "A row while on");
+            assertFalse(whileOn.isShown());
+            first(sheet, Switch.class).performClick();
+            assertTrue(whileOn.isShown());
+        } finally {
+            Extensions.setOn(context, "test_rows", false);
+            remove.run();
+        }
+    }
+
+    @Test public void aSheetTallerThanTheScreenScrollsItsRowsAndKeepsItsButtonOnIt() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        LinearLayout rows = SpotifyStyle.column(activity);
+        for (int i = 0; i < 50; i++) SpotifyStyle.actionRow(rows, "Row " + i, null, view -> {});
+        SpotifySheet sheet = new SpotifySheet(activity, "Tall", null).scrolling(rows).secondary("Close");
+        sheet.show();
+
+        View window = sheet.getWindow().getDecorView();
+        window.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST));
+        window.layout(0, 0, window.getMeasuredWidth(), window.getMeasuredHeight());
+
+        View scroll = (View) rows.getParent();
+        assertTrue("the rows don't all fit", scroll.getHeight() > 0 && rows.getHeight() > scroll.getHeight());
+        Button close = first(window, Button.class);
+        assertTrue("the button has its own height", close.getHeight() > 0);
+        Rect where = new Rect();
+        close.getDrawingRect(where);
+        ((ViewGroup) window).offsetDescendantRectToMyCoords(close, where);
+        assertTrue("and it's on screen: " + where, where.bottom <= 1500);
     }
 
     @Test public void shufflePlussRowShowsOnlyWhileItsSwitchIsOn() {
