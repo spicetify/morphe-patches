@@ -54,12 +54,15 @@ private const val LIBRARY_HEADER = "spotify/your_library/esperanto/proto/YourLib
 // and covers. These classes keep their names and constants, so a build that renumbers a field fails here.
 // Map entries are not covered: protobuf numbers their key and value 1 and 2. Nor are enum values, since
 // obfuscated enums keep no constants: the playlist query's BoolPredicate (4, 3, 7 and 6), Your Library's
-// Filter (PLAYLIST 2, ALBUM 0) and LinkType (TRACK 4), and the album type COMPILATION (3).
+// Filter (PLAYLIST 2, ALBUM 0) and LinkType (TRACK 4), and the album type COMPILATION (3). Nor is
+// UpdateContextRequest, which has no Java class.
 internal val esperantoFieldNumbers = mapOf(
     "Lcom/spotify/player/esperanto/proto/EsContextPlayerState\$ContextPlayerState;" to mapOf(
         "TIMESTAMP" to 1, "CONTEXT_URI" to 2, "TRACK" to 7, "PLAYBACK_SPEED" to 10, "POSITION_AS_OF_TIMESTAMP" to 11,
-        "DURATION" to 12, "IS_PAUSED" to 14, "CONTEXT_METADATA" to 22,
+        "DURATION" to 12, "IS_PLAYING" to 13, "IS_PAUSED" to 14, "CONTEXT_METADATA" to 22, "SESSION_ID" to 24,
     ),
+    "Lcom/spotify/player/esperanto/proto/EsResume\$ResumeRequest;" to mapOf("OPTIONS" to 1),
+    "Lcom/spotify/player/esperanto/proto/EsCommandOptions\$CommandOptions;" to mapOf("ONLY_FOR_LOCAL_DEVICE" to 2),
     "Lcom/spotify/player/esperanto/proto/EsOptional\$OptionalDouble;" to mapOf("VALUE" to 1),
     "Lcom/spotify/player/esperanto/proto/EsProvidedTrack\$ProvidedTrack;" to mapOf("CONTEXT_TRACK" to 1),
     "Lcom/spotify/player/esperanto/proto/EsContextTrack\$ContextTrack;" to mapOf("URI" to 1, "UID" to 2, "METADATA" to 3),

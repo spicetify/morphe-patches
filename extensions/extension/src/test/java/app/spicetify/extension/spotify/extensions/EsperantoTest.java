@@ -125,8 +125,9 @@ public class EsperantoTest {
         state.bytes(10, optionalDouble(1.5)); // playback_speed
         state.message(11, optionalInt64(30_000)); // position_as_of_timestamp
         state.message(12, optionalInt64(200_000)); // duration
-        state.bool(13, true); // is_playing, which the parser skips
+        state.bool(13, true); // is_playing
         state.bool(14, false); // is_paused
+        state.string(24, "session-1"); // session_id
 
         Esperanto.PlayerState parsed = Esperanto.parseState(state.toByteArray());
 
@@ -135,7 +136,9 @@ public class EsperantoTest {
         assertEquals(30_000, parsed.positionAsOfTimestamp);
         assertEquals(1_000_000, parsed.timestamp);
         assertEquals(1.5, parsed.playbackSpeed, 0);
+        assertTrue(parsed.playing);
         assertFalse(parsed.paused);
+        assertEquals("session-1", parsed.sessionId);
         assertEquals("30 s in, then 4 s at 1.5 times", 36_000, parsed.positionAt(1_004_000));
     }
 
@@ -187,6 +190,22 @@ public class EsperantoTest {
 
         byte[] withoutSkip = Esperanto.playContext("spotify:track:a", null);
         assertTrue("no options", repeatedNestedBytes(nestedBytes(withoutSkip, 1), 2).isEmpty());
+    }
+
+    @Test
+    public void resumeHereAsksForThisDeviceOnly() {
+        // options{only_for_local_device true}
+        assertArrayEquals(new byte[] {0x0a, 0x02, 0x10, 0x01}, Esperanto.resumeHere());
+    }
+
+    @Test
+    public void updateContextNamesTheSessionAndTheListToFollow() throws IOException {
+        byte[] request = Esperanto.updateContext("session-1", "spotify:playlist:p");
+
+        assertEquals("session-1", stringField(request, 1));
+        byte[] context = nestedBytes(request, 2);
+        assertEquals("spotify:playlist:p", stringField(context, 3));
+        assertEquals("context://spotify:playlist:p", stringField(context, 4));
     }
 
     @Test

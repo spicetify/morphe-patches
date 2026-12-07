@@ -54,7 +54,11 @@ final class Esperanto {
         long timestamp;
         /** 1 at normal speed, more for a sped-up episode. */
         double playbackSpeed;
+        /** True while an item is loaded to play, paused or not. */
+        boolean playing;
         boolean paused;
+        /** The playback session's id, which a context update names, or null when nothing is loaded. */
+        String sessionId;
         /** The album's uri, or null when the core gives none. */
         String albumUri;
         boolean explicit;
@@ -74,7 +78,8 @@ final class Esperanto {
     /**
      * {@code ContextPlayerState{1 timestamp, 2 context_uri, 7 track: ProvidedTrack{1 context_track}, 10
      * playback_speed: OptionalDouble, 11 position_as_of_timestamp: OptionalInt64, 12 duration:
-     * OptionalInt64, 14 is_paused, 22 context_metadata: map<string, string>}}; everything else is skipped.
+     * OptionalInt64, 13 is_playing, 14 is_paused, 22 context_metadata: map<string, string>, 24
+     * session_id}}; everything else is skipped.
      */
     static PlayerState parseState(byte[] contextPlayerState) throws IOException {
         PlayerState state = new PlayerState();
@@ -100,11 +105,17 @@ final class Esperanto {
                 case 12:
                     state.duration = readOptionalInt64(reader.message());
                     break;
+                case 13:
+                    state.playing = reader.varint() != 0;
+                    break;
                 case 14:
                     state.paused = reader.varint() != 0;
                     break;
                 case 22:
                     readMetadataEntry(reader.message(), contextMetadata);
+                    break;
+                case 24:
+                    state.sessionId = reader.string();
                     break;
                 default:
                     reader.skip();
@@ -237,12 +248,8 @@ final class Esperanto {
      * track_uri}}}}}: plays {@code contextUri}, from {@code skipToTrackUri} when it isn't null.
      */
     static byte[] playContext(String contextUri, String skipToTrackUri) {
-        Wire.Writer context = new Wire.Writer();
-        context.string(3, contextUri);
-        context.string(4, "context://" + contextUri);
-
         Wire.Writer prepare = new Wire.Writer();
-        prepare.message(1, context);
+        prepare.message(1, context(contextUri));
         if (skipToTrackUri != null) {
             Wire.Writer skipTo = new Wire.Writer();
             skipTo.string(4, skipToTrackUri);
@@ -252,6 +259,38 @@ final class Esperanto {
         }
         Wire.Writer request = new Wire.Writer();
         request.message(1, prepare);
+        return request.toByteArray();
+    }
+
+    /** {@code Context{3 uri, 4 url}}: the list {@code contextUri}, which the core loads by its url. */
+    private static Wire.Writer context(String contextUri) {
+        Wire.Writer context = new Wire.Writer();
+        context.string(3, contextUri);
+        context.string(4, "context://" + contextUri);
+        return context;
+    }
+
+    /**
+     * {@code UpdateContextRequest{1 session_id, 2 context}}: the playing item stays, and what comes
+     * after it comes from {@code contextUri}. The app has no class for this message, so its numbers
+     * were read from the descriptor in 9.2.4.2644's native library.
+     */
+    static byte[] updateContext(String sessionId, String contextUri) {
+        Wire.Writer request = new Wire.Writer();
+        request.string(1, sessionId);
+        request.message(2, context(contextUri));
+        return request.toByteArray();
+    }
+
+    /**
+     * {@code ResumeRequest{1 options{2 only_for_local_device true}}}: resumes on this device, never on
+     * one that Spotify Connect plays to.
+     */
+    static byte[] resumeHere() {
+        Wire.Writer options = new Wire.Writer();
+        options.bool(2, true);
+        Wire.Writer request = new Wire.Writer();
+        request.message(1, options);
         return request.toByteArray();
     }
 
