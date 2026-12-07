@@ -89,7 +89,8 @@ final class JsScripts {
 
               // Java stops a worker with over 4 MiB of messages waiting, so big calls take turns.
               const pump = () => {
-                while (pending.size < 8 && waiting.length && (!sending || sending + waiting[0].message.length <= 3145728)) {
+                while (pending.size < 8 && waiting.length
+                    && (!sending || sending + waiting[0].message.length <= 3145728)) {
                   const call = waiting.shift();
                   sending += call.message.length;
                   pending.set(call.number, call);

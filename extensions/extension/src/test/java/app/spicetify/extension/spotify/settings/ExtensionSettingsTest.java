@@ -300,7 +300,8 @@ public class ExtensionSettingsTest {
 
             try (var controller = extensionsPage()) {
                 assertTrue(visibleTexts(decor()).contains(
-                        "Skipper (by author) left the registry, so it's off and removed. What it stored stays on this phone."));
+                        "Skipper (by author) left the registry, so it's off and removed."
+                                + " What it stored stays on this phone."));
             }
         } finally {
             JsFakes.restore();

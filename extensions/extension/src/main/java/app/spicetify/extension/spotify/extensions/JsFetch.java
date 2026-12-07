@@ -178,7 +178,8 @@ final class JsFetch {
     private static boolean local(InetAddress address) throws UnknownHostException {
         byte[] bytes = address.getAddress();
         // ::ffff:a.b.c.d connects as the IPv4 address a.b.c.d.
-        if (bytes.length == 16 && bytes[10] == -1 && bytes[11] == -1 && Arrays.equals(Arrays.copyOf(bytes, 10), new byte[10])) {
+        if (bytes.length == 16 && bytes[10] == -1 && bytes[11] == -1
+                && Arrays.equals(Arrays.copyOf(bytes, 10), new byte[10])) {
             return local(InetAddress.getByAddress(Arrays.copyOfRange(bytes, 12, 16)));
         }
         return address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()

@@ -407,7 +407,9 @@ public final class JsInstalls {
             store.values.remove(key);
             store.size -= removed;
         } else {
-            if (old == null && store.values.size() >= MAX_KEYS) throw new IOException("Its storage is full (10,000 keys)");
+            if (old == null && store.values.size() >= MAX_KEYS) {
+                throw new IOException("Its storage is full (10,000 keys)");
+            }
             String text = text(value);
             long added = bytes(key, text);
             if (store.size - removed + added > MAX_STORAGE_BYTES) throw new IOException("Its storage is full (5 MiB)");

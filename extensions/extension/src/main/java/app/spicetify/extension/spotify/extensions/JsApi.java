@@ -30,10 +30,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * What a community extension's calls do, and the rules they follow: permissions from its saved grant,
- * calls only after a tap and with Spotify on screen, no player calls during ads, rate limits, and only item
- * URIs crossing. A script
- * can post anything its prelude can, so every rule is enforced here.
+ * What a community extension's calls do, and the rules they follow: permissions from its saved grant, calls
+ * only after a tap and with Spotify on screen, no player calls during ads, rate limits, and only item URIs
+ * crossing. A script can post anything its prelude can, so every rule is enforced here.
  * <p>
  * Everything runs on the thread of the handler it's given, the sandbox's "Spicetify JS" thread; bridge
  * callbacks, network answers and the main thread post back to it. Each call gets exactly one reply.
