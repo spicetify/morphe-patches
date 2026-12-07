@@ -300,8 +300,12 @@ final class Esperanto {
      * that length.
      */
     static byte[] playlistGet(String uri, int start, int length) {
+        Wire.Writer playlist = new Wire.Writer();
+        playlist.bool(49, true);
+        Wire.Writer item = new Wire.Writer();
+        item.bool(1, true);
         // NOT_BANNED, ARTIST_NOT_BANNED, NOT_RECOMMENDATION, NOT_EPISODE
-        return playlistGet(uri, start, length, packedVarints(4, 3, 7, 6), false);
+        return playlistRequest(uri, start, length, packedVarints(4, 3, 7, 6), false, playlist, item);
     }
 
     /**
@@ -309,30 +313,48 @@ final class Esperanto {
      * and with hidden and unavailable songs, which are in the list too.
      */
     static byte[] playlistAdders(String uri, int start, int length) {
-        return playlistGet(uri, start, length, packedVarints(7), true); // NOT_RECOMMENDATION
+        Wire.Writer playlist = new Wire.Writer();
+        playlist.bool(49, true);
+        playlist.bool(3, true); // name
+        Wire.Writer user = new Wire.Writer();
+        user.bool(1, true); // username
+        user.bool(2, true); // link
+        user.bool(3, true); // name, which the response calls display_name
+        Wire.Writer item = new Wire.Writer();
+        item.bool(1, true);
+        item.message(11, user);
+        return playlistRequest(uri, start, length, packedVarints(7), true, playlist, item); // NOT_RECOMMENDATION
     }
 
-    private static byte[] playlistGet(String uri, int start, int length, byte[] predicates, boolean adders) {
+    /**
+     * As {@link #playlistGet}, for listing what a list holds, not what to play: hidden and unplayable
+     * songs stay in, each item says when it was added, and the list its name and whether the user can
+     * add to it ({@code owned_by_self}, {@code allows.insert}).
+     */
+    static byte[] playlistContents(String uri, int start, int length) {
+        Wire.Writer allows = new Wire.Writer();
+        allows.bool(1, true);
+        Wire.Writer playlist = new Wire.Writer();
+        playlist.bool(3, true);
+        playlist.bool(19, true);
+        playlist.message(35, allows);
+        playlist.bool(49, true);
+        Wire.Writer item = new Wire.Writer();
+        item.bool(1, true);
+        item.bool(10, true);
+        return playlistRequest(uri, start, length, packedVarints(7, 6), true, playlist, item); // NOT_RECOMMENDATION, NOT_EPISODE
+    }
+
+    private static byte[] playlistRequest(String uri, int start, int length, byte[] predicates, boolean showUnavailable,
+            Wire.Writer playlist, Wire.Writer item) {
         Wire.Writer range = new Wire.Writer();
         range.varint(1, start);
         range.varint(2, length);
         Wire.Writer query = new Wire.Writer();
         query.bytes(1, predicates);
-        query.bool(8, adders); // show_unavailable
+        query.bool(8, showUnavailable);
         query.message(4, range);
 
-        Wire.Writer playlist = new Wire.Writer();
-        playlist.bool(49, true);
-        Wire.Writer item = new Wire.Writer();
-        item.bool(1, true);
-        if (adders) {
-            playlist.bool(3, true); // name
-            Wire.Writer user = new Wire.Writer();
-            user.bool(1, true); // username
-            user.bool(2, true); // link
-            user.bool(3, true); // name, which the response calls display_name
-            item.message(11, user);
-        }
         Wire.Writer policy = new Wire.Writer();
         policy.message(1, playlist);
         policy.message(4, item);
@@ -422,11 +444,15 @@ final class Esperanto {
     static final class PlaylistPage {
         int length;
         List<String> uris = new ArrayList<>();
-        boolean loading;
-        /** The list's name, when {@link #playlistAdders} asked. */
-        String name;
+        /** When each of {@link #uris} was added, in seconds since 1970, or 0 when the answer doesn't say. */
+        List<Integer> addedAt = new ArrayList<>();
         /** Who added each of {@link #uris}, null where the answer doesn't say. */
         List<User> addedBy = new ArrayList<>();
+        boolean loading;
+        /** The list's name, when {@link #playlistAdders} or {@link #playlistContents} asked. */
+        String name;
+        /** Whether the user can add to it, or null without a name. Only {@link #playlistContents} asks. */
+        Boolean editable;
     }
 
     /** A playlist's {@code User}: their spotify: address, username and display name, each possibly null. */
@@ -437,10 +463,11 @@ final class Esperanto {
     }
 
     /**
-     * Reads a {@code PlaylistGetResponse{1 status{1 status_code}, 2 data{1 item*{3 added_by{1 link, 2
-     * username, 3 display_name}, 18 uri}, 2 playlist{1 playlist_metadata{2 name}}, 4 unranged_length, 6
-     * loading_contents}}}. A list that's forbidden, gone or blocked in the user's country (403, 404, 451)
-     * reads as an empty page; any other status outside 2xx throws.
+     * Reads a {@code PlaylistGetResponse{1 status{1 status_code}, 2 data{1 item*{2 add_time, 3
+     * added_by{1 link, 2 username, 3 display_name}, 18 uri}, 2 playlist{1 playlist_metadata{2 name, 4
+     * owned_by_self, 18 allows{1 can_insert}}}, 4 unranged_length, 6 loading_contents}}}. A list that's
+     * forbidden, gone or blocked in the user's country (403, 404, 451) reads as an empty page; any other
+     * status outside 2xx throws.
      */
     static PlaylistPage parsePlaylistGet(byte[] playlistGetResponse) throws IOException {
         PlaylistPage page = new PlaylistPage();
@@ -490,7 +517,7 @@ final class Esperanto {
                     readPlaylistItem(data.message(), page);
                     break;
                 case 2:
-                    page.name = readPlaylistName(data.message());
+                    readPlaylistHeader(data.message(), page);
                     break;
                 case 4:
                     page.length = (int) data.varint();
@@ -506,9 +533,13 @@ final class Esperanto {
 
     private static void readPlaylistItem(Wire.Reader item, PlaylistPage page) throws IOException {
         String uri = null;
+        int added = 0;
         User addedBy = null;
         while (item.next()) {
             switch (item.field()) {
+                case 2:
+                    added = (int) item.varint();
+                    break;
                 case 3:
                     addedBy = readUser(item.message());
                     break;
@@ -521,6 +552,7 @@ final class Esperanto {
         }
         if (uri != null) {
             page.uris.add(uri);
+            page.addedAt.add(added);
             page.addedBy.add(addedBy);
         }
     }
@@ -545,23 +577,41 @@ final class Esperanto {
         return read;
     }
 
-    private static String readPlaylistName(Wire.Reader playlist) throws IOException {
-        String name = null;
+    /** A name means the core described the list, so a flag it leaves out is false. */
+    private static void readPlaylistHeader(Wire.Reader playlist, PlaylistPage page) throws IOException {
         while (playlist.next()) {
             if (playlist.field() != 1) {
                 playlist.skip();
                 continue;
             }
             Wire.Reader metadata = playlist.message();
+            String name = null;
+            boolean own = false;
+            boolean insert = false;
             while (metadata.next()) {
-                if (metadata.field() == 2) {
-                    name = metadata.string();
-                } else {
-                    metadata.skip();
+                switch (metadata.field()) {
+                    case 2:
+                        name = metadata.string();
+                        break;
+                    case 4:
+                        own = metadata.varint() != 0;
+                        break;
+                    case 18:
+                        Wire.Reader allows = metadata.message();
+                        while (allows.next()) {
+                            if (allows.field() == 1) insert = allows.varint() != 0;
+                            else allows.skip();
+                        }
+                        break;
+                    default:
+                        metadata.skip();
                 }
             }
+            if (name != null) {
+                page.name = name;
+                page.editable = own || insert;
+            }
         }
-        return name;
     }
 
     /** Where a random song from the library can come from: Liked Songs, a playlist or a saved album. */
@@ -776,7 +826,7 @@ final class Esperanto {
         }
     }
 
-    private static void readDisc(Wire.Reader disc, List<String> uris) throws IOException {
+    static void readDisc(Wire.Reader disc, List<String> uris) throws IOException {
         while (disc.next()) {
             if (disc.field() == 3) {
                 readTrack(disc.message(), uris);
