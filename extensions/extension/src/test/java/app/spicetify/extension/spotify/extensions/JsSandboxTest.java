@@ -313,6 +313,7 @@ public class JsSandboxTest {
         String message = "{\"call\":1,\"method\":\"storage.set\",\"args\":[\"k\",\"" + "a".repeat(1_000_000) + "\"]}";
         for (int i = 0; i < 12; i++) send("ext", message);
         assertTrue("what's read no longer counts", status("ext").startsWith("On"));
+        idle(Duration.ofSeconds(1)); // a new second, so the rate allows 16 and only the backlog can stop it
         run.clear();
 
         for (int i = 0; i < 4; i++) host().message("ext", message); // nothing reads them in between
