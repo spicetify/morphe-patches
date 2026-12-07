@@ -41,6 +41,11 @@ public final class Extensions {
         add(() -> new Port(HIDE_PODCASTS, "theRealPadster/spicetify-hide-podcasts/hidePodcasts.js", "Hide podcasts",
                 "Hide podcasts and episodes on Home and in Search, and their filters there and in Your Library."));
         // New ports go here, one line each: add(MyPort::new);
+        add(WikiFy::new);
+        add(WhatItMeans::new);
+        add(YtVideo::new);
+        add(ExtendedCopy::new);
+        add(ImageOpener::new);
 
         try {
             TrashBin.register();
