@@ -288,7 +288,7 @@ public class ExtensionSettingsTest {
             JsInstalls installs = JsInstalls.of(context);
             JsPort.check(context);
             JsPort.turnOn(context, installs.install(JsInstalls.download(installs.fetchListings(Runnable::run).get(0).source)));
-            try (var controller = root()) {
+            try (var controller = extensionsPage()) {
                 row(decor(), "Skipper").performClick();
                 assertTrue(visibleTexts(decor()).contains("By author. Never type your password here."));
                 assertTrue(visibleTexts(decor()).contains("What it can do"));
@@ -298,7 +298,7 @@ public class ExtensionSettingsTest {
             JsPort.check(context);
             idle();
 
-            try (var controller = root()) {
+            try (var controller = extensionsPage()) {
                 assertTrue(visibleTexts(decor()).contains(
                         "Skipper left the registry, so it's off and removed. What it stored stays on this phone."));
             }
