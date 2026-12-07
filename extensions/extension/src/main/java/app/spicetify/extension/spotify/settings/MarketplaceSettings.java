@@ -729,7 +729,8 @@ final class MarketplaceSettings extends LinearLayout {
         }
 
         void bind(Marketplace.Theme extension) {
-            if (extension.extension.startsWith(COMMUNITY)) {
+            // Not by prefix: a repository's "main" can give its item a key that starts like a community one.
+            if (extension == UNLISTED || listings.containsKey(extension.extension)) {
                 bindCommunity(extension);
                 return;
             }

@@ -1371,6 +1371,25 @@ public class MarketplaceSettingsTest {
         return ShadowDialog.getLatestDialog().getWindow().getDecorView();
     }
 
+    @Test public void aRepositoryCantPlantARowThatActsAsACommunityOne() {
+        Capabilities.extensions = true;
+        // A raw GitHub URL as "main" gives the item the key "js:a/b/x.js", with the community rows' prefix.
+        responses.put(Marketplace.SEARCH_URL + "1", search(REPO_A));
+        responses.put(Marketplace.manifestUrl(REPO_A), "[{\"name\":\"Sign in\",\"description\":\"Tap to go on\","
+                + "\"main\":\"https://raw.githubusercontent.com/js:a/b/main/x.js\"}]");
+        try (var controller = appearance()) {
+            View screen = open(decor()).getWindow().getDecorView();
+            tab(screen, "Extensions").performClick();
+            ListView list = first(screen, ListView.class);
+            View planted = list.getAdapter().getView(1, null, list);
+            assertEquals(Arrays.asList("Sign in", "Desktop only • Tap to go on"), visibleTexts(planted));
+
+            planted.performClick();
+
+            assertEquals(REPO_A.url, Shadows.shadowOf(controller.get()).getNextStartedActivity().getDataString());
+        }
+    }
+
     private static void idle() {
         Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
