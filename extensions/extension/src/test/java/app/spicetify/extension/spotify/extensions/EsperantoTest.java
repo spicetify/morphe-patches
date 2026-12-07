@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -52,6 +54,50 @@ public class EsperantoTest {
             contextTrack.string(1, uri);
             assertTrue(uri, Esperanto.parseState(state(contextTrack)).episode);
         }
+    }
+
+    @Test
+    public void parseStateReadsTheTitleTheLengthAndWhereTheItemIs() throws IOException {
+        Wire.Writer contextTrack = new Wire.Writer();
+        contextTrack.string(1, "spotify:episode:x");
+        contextTrack.message(3, metadataEntry("title", "Episode one"));
+        Wire.Writer providedTrack = new Wire.Writer();
+        providedTrack.message(1, contextTrack);
+        Wire.Writer state = new Wire.Writer();
+        state.varint(1, 1_000_000); // timestamp
+        state.message(7, providedTrack);
+        state.bytes(10, optionalDouble(1.5)); // playback_speed
+        state.message(11, optionalInt64(30_000)); // position_as_of_timestamp
+        state.message(12, optionalInt64(200_000)); // duration
+        state.bool(13, true); // is_playing, which the parser skips
+        state.bool(14, false); // is_paused
+
+        Esperanto.PlayerState parsed = Esperanto.parseState(state.toByteArray());
+
+        assertEquals("Episode one", parsed.title);
+        assertEquals(200_000, parsed.duration);
+        assertEquals(30_000, parsed.positionAsOfTimestamp);
+        assertEquals(1_000_000, parsed.timestamp);
+        assertEquals(1.5, parsed.playbackSpeed, 0);
+        assertFalse(parsed.paused);
+        assertEquals("30 s in, then 4 s at 1.5 times", 36_000, parsed.positionAt(1_004_000));
+    }
+
+    @Test
+    public void aPausedItemStaysWhereItWasAndWhatTheCoreLeavesOutIsZero() throws IOException {
+        Wire.Writer state = new Wire.Writer();
+        state.varint(1, 1_000_000);
+        state.bytes(10, optionalDouble(1));
+        state.message(11, optionalInt64(30_000));
+        state.message(12, new Wire.Writer()); // protobuf leaves a value of 0 out of its wrapper
+        state.bool(14, true);
+
+        Esperanto.PlayerState parsed = Esperanto.parseState(state.toByteArray());
+
+        assertTrue(parsed.paused);
+        assertEquals(30_000, parsed.positionAt(1_004_000));
+        assertEquals(0, parsed.duration);
+        assertNull(parsed.title);
     }
 
     // ---- Request builders ----
@@ -349,6 +395,17 @@ public class EsperantoTest {
         Wire.Writer state = new Wire.Writer();
         state.message(7, providedTrack);
         return state.toByteArray();
+    }
+
+    private static Wire.Writer optionalInt64(long value) {
+        Wire.Writer optional = new Wire.Writer();
+        optional.varint(1, value);
+        return optional;
+    }
+
+    /** {@code OptionalDouble{1 value}}. Wire.Writer writes no doubles: field 1's tag, then 8 little-endian bytes. */
+    private static byte[] optionalDouble(double value) {
+        return ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN).put((byte) 0x09).putDouble(value).array();
     }
 
     private static Wire.Writer metadataEntry(String key, String value) {

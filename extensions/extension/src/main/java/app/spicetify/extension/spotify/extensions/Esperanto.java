@@ -44,25 +44,86 @@ final class Esperanto {
         List<String> artistUris = new ArrayList<>();
         boolean advertisement;
         boolean episode;
+        /** The playing item's title, or null when the core gives none. */
+        String title;
+        /** The item's length in ms, or 0 when the core gives none. */
+        long duration;
+        /** Where the item was, in ms, at {@link #timestamp}; {@link #positionAt} says where it is now. */
+        long positionAsOfTimestamp;
+        /** When that was, in ms on {@link System#currentTimeMillis}' clock. */
+        long timestamp;
+        /** 1 at normal speed, more for a sped-up episode. */
+        double playbackSpeed;
+        boolean paused;
+
+        /** Where the item is at {@code now}, on {@link System#currentTimeMillis}' clock, as Spotify works it out. */
+        long positionAt(long now) {
+            return paused ? positionAsOfTimestamp : positionAsOfTimestamp + (long) ((now - timestamp) * playbackSpeed);
+        }
     }
 
-    /** {@code ContextPlayerState{2 context_uri, 7 track: ProvidedTrack{1 context_track}}}; everything else is skipped. */
+    /**
+     * {@code ContextPlayerState{1 timestamp, 2 context_uri, 7 track: ProvidedTrack{1 context_track}, 10
+     * playback_speed: OptionalDouble, 11 position_as_of_timestamp: OptionalInt64, 12 duration:
+     * OptionalInt64, 14 is_paused}}; everything else is skipped.
+     */
     static PlayerState parseState(byte[] contextPlayerState) throws IOException {
         PlayerState state = new PlayerState();
         Wire.Reader reader = new Wire.Reader(contextPlayerState);
         while (reader.next()) {
             switch (reader.field()) {
+                case 1:
+                    state.timestamp = reader.varint();
+                    break;
                 case 2:
                     state.contextUri = reader.string();
                     break;
                 case 7:
                     readProvidedTrack(reader.message(), state);
                     break;
+                case 10:
+                    state.playbackSpeed = readOptionalDouble(reader.message());
+                    break;
+                case 11:
+                    state.positionAsOfTimestamp = readOptionalInt64(reader.message());
+                    break;
+                case 12:
+                    state.duration = readOptionalInt64(reader.message());
+                    break;
+                case 14:
+                    state.paused = reader.varint() != 0;
+                    break;
                 default:
                     reader.skip();
             }
         }
         return state;
+    }
+
+    /** {@code OptionalInt64{1 value}}; protobuf leaves out a value of 0. */
+    private static long readOptionalInt64(Wire.Reader optional) throws IOException {
+        long value = 0;
+        while (optional.next()) {
+            if (optional.field() == 1) {
+                value = optional.varint();
+            } else {
+                optional.skip();
+            }
+        }
+        return value;
+    }
+
+    /** {@code OptionalDouble{1 value}}, as {@link #readOptionalInt64}. */
+    private static double readOptionalDouble(Wire.Reader optional) throws IOException {
+        double value = 0;
+        while (optional.next()) {
+            if (optional.field() == 1) {
+                value = optional.float64();
+            } else {
+                optional.skip();
+            }
+        }
+        return value;
     }
 
     private static void readProvidedTrack(Wire.Reader providedTrack, PlayerState state) throws IOException {
@@ -99,6 +160,7 @@ final class Esperanto {
                 state.artistUris.add(entry.getValue());
             }
         }
+        state.title = metadata.get("title");
         state.advertisement = "true".equals(metadata.get("is_advertisement"));
         state.episode = isEpisodeUri(state.trackUri);
     }
