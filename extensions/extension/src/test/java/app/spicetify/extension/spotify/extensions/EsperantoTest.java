@@ -168,6 +168,66 @@ public class EsperantoTest {
     }
 
     @Test
+    public void parseStateReadsWhatTheRestrictionsForbidAndTheSongsAfter() throws IOException {
+        Wire.Writer restrictions = new Wire.Writer();
+        restrictions.string(3, "no_seek"); // disallow_seeking_reasons
+        restrictions.string(1, "no_pause"); // disallow_pausing_reasons, which nothing here reads
+        restrictions.string(27, "no_play_next");
+        Wire.Writer context = new Wire.Writer();
+        context.string(15, "context_no_insert"); // disallow_inserting_into_next_tracks_reasons
+        context.string(37, "no_view");
+        Wire.Writer queued = new Wire.Writer();
+        queued.string(1, "spotify:track:y");
+        queued.message(3, metadataEntry("duration", "200000"));
+        Wire.Writer provided = new Wire.Writer();
+        provided.message(1, queued);
+        Wire.Writer state = new Wire.Writer();
+        state.message(4, context);
+        state.bytes(8, new byte[] {7, 8});
+        state.message(18, restrictions);
+        state.message(21, provided);
+        state.message(21, new Wire.Writer()); // a track with nothing in it
+
+        Esperanto.PlayerState parsed = Esperanto.parseState(state.toByteArray());
+
+        assertEquals("[no_seek]", parsed.noSeeking.toString());
+        assertEquals("[context_no_insert, no_play_next]", parsed.noPlayNext.toString());
+        assertEquals("[no_view]", parsed.noQueueView.toString());
+        assertArrayEquals(new byte[] {7, 8}, parsed.playbackId);
+        assertEquals(2, parsed.next.size());
+        assertEquals("spotify:track:y", parsed.next.get(0).uri);
+        assertEquals(200_000, parsed.next.get(0).duration);
+        assertEquals(0, parsed.next.get(1).duration);
+    }
+
+    @Test
+    public void aStateWithoutRestrictionsAllowsEverything() throws IOException {
+        Esperanto.PlayerState parsed = Esperanto.parseState(contextPlayerState("spotify:track:x"));
+
+        assertTrue(parsed.noSeeking.isEmpty() && parsed.noPlayNext.isEmpty() && parsed.noQueueView.isEmpty());
+        assertArrayEquals("playback-1".getBytes(), parsed.playbackId);
+    }
+
+    @Test
+    public void aSeekNamesItsPlaybackAndNeverOverridesTheRestrictions() {
+        // options{4 only_for_playback_id: 01 02}, 3 position: 300. Field 1 of options, override_restrictions, is never set.
+        assertArrayEquals(new byte[] {0x0a, 0x04, 0x22, 0x02, 0x01, 0x02, 0x18, (byte) 0xac, 0x02},
+                Esperanto.seekTo(300, new byte[] {1, 2}));
+        assertArrayEquals(new byte[] {0x18, 0x00}, Esperanto.seekTo(0, null));
+    }
+
+    @Test
+    public void playNextNamesOnlyTheSongs() {
+        assertArrayEquals(new byte[] {0x0a, 0x03, 0x0a, 0x01, 'a', 0x0a, 0x03, 0x0a, 0x01, 'b'},
+                Esperanto.playNext(Arrays.asList("a", "b")));
+    }
+
+    @Test
+    public void getStateCanAskForTheSongsAfter() {
+        assertArrayEquals(new byte[] {0x0a, 0x02, 0x08, 0x00, 0x12, 0x03, 0x08, (byte) 0xf4, 0x03}, Esperanto.getState(500));
+    }
+
+    @Test
     public void skipNextHasNoFieldsAndItsResultIsTheErrorCode() throws IOException {
         assertEquals(0, Esperanto.skipNext().length);
 
