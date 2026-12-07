@@ -1,6 +1,5 @@
 package app.spicetify.extension.spotify.extensions;
 
-import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.LinearLayout;
@@ -38,6 +37,7 @@ final class QueueTime extends Port {
     private static void draw(LinearLayout holder, String line) {
         holder.removeAllViews();
         SpotifyStyle.actionRow(holder, "Time left in the queue", line, view -> Skips.tap(ID, () -> read(holder)));
+        LocalData.describeLastRow(holder, "Time left in the queue", line);
     }
 
     private static void read(LinearLayout holder) {
