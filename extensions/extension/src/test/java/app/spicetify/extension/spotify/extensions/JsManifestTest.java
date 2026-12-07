@@ -62,7 +62,7 @@ public class JsManifestTest {
 
     @Test
     public void optionalFieldsMayBeAbsentOrNullAndABomIsFine() throws Exception {
-        JsManifest read = JsManifest.parse(("﻿" + manifest().put("permissions", JSONObject.NULL)
+        JsManifest read = JsManifest.parse(("\ufeff" + manifest().put("permissions", JSONObject.NULL)
                 .put("hosts", JSONObject.NULL).put("menus", JSONObject.NULL)).getBytes(UTF_8));
 
         assertTrue(read.permissions.isEmpty());
@@ -78,7 +78,7 @@ public class JsManifestTest {
         for (int i = 0; i < keys.length; i++) {
             parse(manifest().put(keys[i], "x".repeat(limits[i])));
             refused(manifest().put(keys[i], "x".repeat(limits[i] + 1)), keys[i]);
-            refused(manifest().put(keys[i], "   　"), keys[i]);
+            refused(manifest().put(keys[i], " \u00a0\u2003\u3000"), keys[i]);
             refused(manifest().put(keys[i], 5), keys[i]);
             JSONObject missing = manifest();
             missing.remove(keys[i]);
@@ -95,8 +95,8 @@ public class JsManifestTest {
 
     @Test
     public void namesCantCarryControlOrDirectionCharacters() throws Exception {
-        assertEquals("Spotify  Update", parse(manifest().put("name", "Spotify‮\nUpdate")).name);
-        refused(manifest().put("name", "‮⁦"), "name");
+        assertEquals("Spotify  Update", parse(manifest().put("name", "Spotify\u202e\nUpdate")).name);
+        refused(manifest().put("name", "\u202e\u2066"), "name");
     }
 
     @Test

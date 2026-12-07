@@ -574,6 +574,7 @@ final class JsSandbox {
         });
     }
 
+    @SuppressLint("ApplySharedPref") // on disk before what might crash Spotify
     private void crashes(int count) {
         Extensions.preferences(context).edit().putInt(CRASHES, count).commit();
     }

@@ -379,7 +379,7 @@ public final class JsManifest {
         require(bytes.length <= max, "it is over " + max / 1024 + " KiB");
         try {
             String text = utf8(bytes);
-            JSONTokener tokener = new JSONTokener(text.startsWith("﻿") ? text.substring(1) : text);
+            JSONTokener tokener = new JSONTokener(text.startsWith("\ufeff") ? text.substring(1) : text);
             Object value = tokener.nextValue();
             require(value instanceof JSONObject && tokener.nextClean() == 0, "it isn't a JSON object");
             return (JSONObject) value;
