@@ -332,7 +332,7 @@ public class ExtensionMenusTest {
     }
 
     /** Every text in {@code sheet}, in order. */
-    private static List<String> texts(Dialog sheet) {
+    static List<String> texts(Dialog sheet) {
         List<String> texts = new ArrayList<>();
         for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
             texts.add(view.getText().toString());
@@ -341,7 +341,7 @@ public class ExtensionMenusTest {
     }
 
     /** Taps the row of {@code sheet} that shows {@code text}. */
-    private static void tap(Dialog sheet, String text) {
+    static void tap(Dialog sheet, String text) {
         for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
             if (!view.getText().toString().equals(text)) continue;
             View row = view;

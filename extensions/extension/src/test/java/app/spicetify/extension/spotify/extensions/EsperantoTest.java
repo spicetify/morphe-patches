@@ -171,6 +171,21 @@ public class EsperantoTest {
     }
 
     @Test
+    public void playlistAddersAsksForTheNameAndWhoAddedEachSongHiddenOnesToo() throws IOException {
+        byte[] request = Esperanto.playlistAdders("spotify:playlist:p", 0, 500);
+
+        byte[] query = nestedBytes(request, 2);
+        assertArrayEquals("only recommendations are left out", new byte[] {7}, nestedBytes(query, 1));
+        assertEquals("show_unavailable on", 1L, varintField(query, 8));
+        byte[] policy = nestedBytes(request, 3);
+        assertEquals("the list's name", 1L, varintField(nestedBytes(policy, 1), 3));
+        byte[] user = nestedBytes(nestedBytes(policy, 4), 11);
+        assertEquals("username", 1L, varintField(user, 1));
+        assertEquals("link", 1L, varintField(user, 2));
+        assertEquals("display name", 1L, varintField(user, 3));
+    }
+
+    @Test
     public void getEntityAsksForTheUri() throws IOException {
         assertEquals("spotify:album:a", stringField(Esperanto.getEntity("spotify:album:a"), 1));
     }

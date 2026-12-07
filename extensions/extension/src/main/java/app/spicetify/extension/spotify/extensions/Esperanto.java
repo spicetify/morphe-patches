@@ -281,18 +281,39 @@ final class Esperanto {
      * that length.
      */
     static byte[] playlistGet(String uri, int start, int length) {
+        // NOT_BANNED, ARTIST_NOT_BANNED, NOT_RECOMMENDATION, NOT_EPISODE
+        return playlistGet(uri, start, length, packedVarints(4, 3, 7, 6), false);
+    }
+
+    /**
+     * As {@link #playlistGet}, for who added each song: with the list's name and each item's adder,
+     * and with hidden and unavailable songs, which are in the list too.
+     */
+    static byte[] playlistAdders(String uri, int start, int length) {
+        return playlistGet(uri, start, length, packedVarints(7), true); // NOT_RECOMMENDATION
+    }
+
+    private static byte[] playlistGet(String uri, int start, int length, byte[] predicates, boolean adders) {
         Wire.Writer range = new Wire.Writer();
         range.varint(1, start);
         range.varint(2, length);
         Wire.Writer query = new Wire.Writer();
-        query.bytes(1, packedVarints(4, 3, 7, 6)); // NOT_BANNED, ARTIST_NOT_BANNED, NOT_RECOMMENDATION, NOT_EPISODE
-        query.bool(8, false);
+        query.bytes(1, predicates);
+        query.bool(8, adders); // show_unavailable
         query.message(4, range);
 
         Wire.Writer playlist = new Wire.Writer();
         playlist.bool(49, true);
         Wire.Writer item = new Wire.Writer();
         item.bool(1, true);
+        if (adders) {
+            playlist.bool(3, true); // name
+            Wire.Writer user = new Wire.Writer();
+            user.bool(1, true); // username
+            user.bool(2, true); // link
+            user.bool(3, true); // name, which the response calls display_name
+            item.message(11, user);
+        }
         Wire.Writer policy = new Wire.Writer();
         policy.message(1, playlist);
         policy.message(4, item);
@@ -383,12 +404,24 @@ final class Esperanto {
         int length;
         List<String> uris = new ArrayList<>();
         boolean loading;
+        /** The list's name, when {@link #playlistAdders} asked. */
+        String name;
+        /** Who added each of {@link #uris}, null where the answer doesn't say. */
+        List<User> addedBy = new ArrayList<>();
+    }
+
+    /** A playlist's {@code User}: their spotify: address, username and display name, each possibly null. */
+    static final class User {
+        String link;
+        String username;
+        String name;
     }
 
     /**
-     * Reads a {@code PlaylistGetResponse{1 status{1 status_code}, 2 data{1 item*{18 uri}, 4
-     * unranged_length, 6 loading_contents}}}. A list that's forbidden, gone or blocked in the user's country (403, 404,
-     * 451) reads as an empty page; any other status outside 2xx throws.
+     * Reads a {@code PlaylistGetResponse{1 status{1 status_code}, 2 data{1 item*{3 added_by{1 link, 2
+     * username, 3 display_name}, 18 uri}, 2 playlist{1 playlist_metadata{2 name}}, 4 unranged_length, 6
+     * loading_contents}}}. A list that's forbidden, gone or blocked in the user's country (403, 404, 451)
+     * reads as an empty page; any other status outside 2xx throws.
      */
     static PlaylistPage parsePlaylistGet(byte[] playlistGetResponse) throws IOException {
         PlaylistPage page = new PlaylistPage();
@@ -437,6 +470,9 @@ final class Esperanto {
                 case 1:
                     readPlaylistItem(data.message(), page);
                     break;
+                case 2:
+                    page.name = readPlaylistName(data.message());
+                    break;
                 case 4:
                     page.length = (int) data.varint();
                     break;
@@ -450,13 +486,63 @@ final class Esperanto {
     }
 
     private static void readPlaylistItem(Wire.Reader item, PlaylistPage page) throws IOException {
+        String uri = null;
+        User addedBy = null;
         while (item.next()) {
-            if (item.field() == 18) {
-                page.uris.add(item.string());
-            } else {
-                item.skip();
+            switch (item.field()) {
+                case 3:
+                    addedBy = readUser(item.message());
+                    break;
+                case 18:
+                    uri = item.string();
+                    break;
+                default:
+                    item.skip();
             }
         }
+        if (uri != null) {
+            page.uris.add(uri);
+            page.addedBy.add(addedBy);
+        }
+    }
+
+    private static User readUser(Wire.Reader user) throws IOException {
+        User read = new User();
+        while (user.next()) {
+            switch (user.field()) {
+                case 1:
+                    read.link = user.string();
+                    break;
+                case 2:
+                    read.username = user.string();
+                    break;
+                case 3:
+                    read.name = user.string();
+                    break;
+                default:
+                    user.skip();
+            }
+        }
+        return read;
+    }
+
+    private static String readPlaylistName(Wire.Reader playlist) throws IOException {
+        String name = null;
+        while (playlist.next()) {
+            if (playlist.field() != 1) {
+                playlist.skip();
+                continue;
+            }
+            Wire.Reader metadata = playlist.message();
+            while (metadata.next()) {
+                if (metadata.field() == 2) {
+                    name = metadata.string();
+                } else {
+                    metadata.skip();
+                }
+            }
+        }
+        return name;
     }
 
     /** Where a random song from the library can come from: Liked Songs, a playlist or a saved album. */
