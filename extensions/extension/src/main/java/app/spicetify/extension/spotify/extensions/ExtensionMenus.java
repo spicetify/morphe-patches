@@ -189,7 +189,7 @@ public final class ExtensionMenus {
             if (!Extensions.isOn(context, port.id)) continue;
             try {
                 for (Port.Action action : of.apply(port)) {
-                    actions.add(new Port.Action(action.title, activity -> run(port, action, activity)));
+                    actions.add(new Port.Action(action.title, action.subtitle, activity -> run(port, action, activity)));
                 }
             } catch (Throwable e) {
                 Log.w("Spicetify", port.title + " couldn't list its menu actions", e);
@@ -221,7 +221,7 @@ public final class ExtensionMenus {
                 SpotifySheet sheet = new SpotifySheet(activity, MORE_TITLE, null);
                 LinearLayout rows = SpotifyStyle.column(sheet.getContext());
                 for (Port.Action action : actions) {
-                    SpotifyStyle.actionRow(rows, action.title, null, view -> {
+                    SpotifyStyle.actionRow(rows, action.title, action.subtitle, view -> {
                         sheet.dismiss();
                         action.run.accept(activity);
                     });

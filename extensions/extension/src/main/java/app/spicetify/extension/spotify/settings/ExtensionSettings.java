@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.Extensions;
 import app.spicetify.extension.spotify.extensions.HidePodcasts;
+import app.spicetify.extension.spotify.extensions.JsInstalls;
 import app.spicetify.extension.spotify.extensions.PlayerBridge;
 import app.spicetify.extension.spotify.extensions.RandomSong;
 import app.spicetify.extension.spotify.extensions.ShufflePlus;
@@ -35,6 +36,8 @@ final class ExtensionSettings {
         for (String id : Extensions.enabled(screen)) {
             SpotifyStyle.actionRow(content, Extensions.title(id), Extensions.latestStatus(id), view -> open(screen, id));
         }
+        // Community extensions the registry dropped, until Spotify restarts.
+        for (String notice : JsInstalls.of(screen).notices) SpotifyStyle.infoRow(content, notice, null);
         SpotifyStyle.actionRow(content, "Spicetify Marketplace", "Turn extensions on in its Extensions tab",
                 view -> screen.openPage(SpicetifySettingsScreen.PAGE_EXTENSIONS));
     }

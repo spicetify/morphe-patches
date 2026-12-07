@@ -218,7 +218,7 @@ public final class TrashBin {
             return;
         }
         blockedNotified = false;
-        skip(state);
+        if (Skips.claim(state, true)) skip(state); // unless a community extension skipped it first
     }
 
     private static void notifyBlocked() {

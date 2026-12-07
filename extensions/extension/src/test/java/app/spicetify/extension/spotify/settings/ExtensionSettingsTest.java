@@ -16,6 +16,9 @@ import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.Extensions;
+import app.spicetify.extension.spotify.extensions.JsPort;
+import app.spicetify.extension.spotify.extensions.JsInstalls;
+import app.spicetify.extension.spotify.extensions.JsFakes;
 import app.spicetify.extension.spotify.extensions.ExtensionsTest;
 import app.spicetify.extension.spotify.extensions.HidePodcasts;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest;
@@ -65,6 +68,7 @@ public class ExtensionSettingsTest {
     private final Marketplace.Fetcher productionFetcher = MarketplaceSettings.fetcher;
     private final Executor productionLoads = MarketplaceSettings.loads;
     private final Executor productionRequests = MarketplaceSettings.requests;
+    private final Executor productionCommunity = MarketplaceSettings.community;
     private final PreviewImages.Downloader productionBackgrounds = MarketplaceSettings.backgrounds;
     private final List<String> requested = new ArrayList<>();
 
@@ -92,6 +96,7 @@ public class ExtensionSettingsTest {
         };
         MarketplaceSettings.loads = DIRECT;
         MarketplaceSettings.requests = DIRECT;
+        MarketplaceSettings.community = task -> {}; // the community registry is on GitHub
         MarketplaceSettings.backgrounds = url -> {
             requested.add(url);
             throw new FileNotFoundException(url);
@@ -110,6 +115,7 @@ public class ExtensionSettingsTest {
         MarketplaceSettings.fetcher = productionFetcher;
         MarketplaceSettings.loads = productionLoads;
         MarketplaceSettings.requests = productionRequests;
+        MarketplaceSettings.community = productionCommunity;
         MarketplaceSettings.backgrounds = productionBackgrounds;
     }
 
@@ -274,6 +280,34 @@ public class ExtensionSettingsTest {
         }
     }
 
+    @Test public void communityExtensionsAreListedLikeNativeOnesAndARevocationIsSaid() throws Exception {
+        JsFakes.install();
+        try {
+            JsFakes.publish("author/skip", JsFakes.manifest("Skipper"));
+            JsFakes.list("skip", "author/skip");
+            JsInstalls installs = JsInstalls.of(context);
+            JsPort.check(context);
+            JsPort.turnOn(context, installs.install(JsInstalls.download(installs.fetchListings(Runnable::run).get(0).source)));
+            try (var controller = extensionsPage()) {
+                row(decor(), "Skipper (by author)").performClick();
+                assertTrue(visibleTexts(decor()).contains("By author. Never type your password here."));
+                assertTrue(visibleTexts(decor()).contains("What it can do"));
+            }
+
+            JsFakes.list();
+            JsPort.check(context);
+            idle();
+
+            try (var controller = extensionsPage()) {
+                assertTrue(visibleTexts(decor()).contains(
+                        "Skipper (by author) left the registry, so it's off and removed."
+                                + " What it stored stays on this phone."));
+            }
+        } finally {
+            JsFakes.restore();
+        }
+    }
+
     @Test public void playARandomSongIsListedWithoutGitHub() {
         MarketplaceSettings.fetcher = url -> {
             throw new FileNotFoundException(url);
@@ -282,7 +316,7 @@ public class ExtensionSettingsTest {
             row(decor(), "Spicetify Marketplace").performClick();
             idle();
             ListView list = first(decor(), ListView.class);
-            assertEquals(1, list.getAdapter().getCount());
+            assertEquals("and the row for authors", 2, list.getAdapter().getCount());
             assertTrue(visibleTexts(list.getAdapter().getView(0, null, list)).contains("Play a random song"));
         }
     }

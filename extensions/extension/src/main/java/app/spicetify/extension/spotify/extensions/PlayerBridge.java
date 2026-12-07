@@ -57,6 +57,9 @@ public final class PlayerBridge {
     private static volatile CosmosRouter router;
     private static volatile Stream stream;
     private static volatile Esperanto.PlayerState lastState;
+    /** Counts the plays the stream has shown, so {@link Skips#claim} can tell a replay from the same play. */
+    private static volatile long plays;
+    private static String playKey; // guarded by LOCK
     /** The latest thing that went wrong, shown on the bridge's problem line until it's resolved. */
     private static volatile String problem;
     /** The wait before the next reopen: it doubles each time up to a minute, and a state or a new router resets it. */
@@ -145,6 +148,8 @@ public final class PlayerBridge {
             CosmosRouter old = router;
             closeStream();
             router = cosmos;
+            playKey = null;
+            plays++;
             problem = null;
             reopenDue = false;
             reopenMillis = FIRST_REOPEN_MILLIS;
@@ -212,6 +217,10 @@ public final class PlayerBridge {
             LISTENERS.remove(listener);
             if (LISTENERS.isEmpty()) closeStream();
         }
+    }
+
+    static long plays() {
+        return plays;
     }
 
     /** The latest state of the open stream, or null when no stream is open or none has arrived. */
@@ -326,6 +335,11 @@ public final class PlayerBridge {
         synchronized (LOCK) {
             if (from != stream) return; // closed while this one was read
             lastState = state;
+            String key = state.trackUri + " " + state.trackUid;
+            if (!key.equals(playKey)) {
+                playKey = key;
+                plays++;
+            }
             problem = null;
             reopenMillis = FIRST_REOPEN_MILLIS;
         }

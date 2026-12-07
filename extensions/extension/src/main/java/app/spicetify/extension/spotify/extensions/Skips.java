@@ -20,7 +20,8 @@ import java.util.function.Supplier;
  * It skips a play at most once, and only while it plays. Going back to a song a rule skipped lets it
  * play. Ads and episodes are left alone, and so are trashed songs, which Trash Bin skips itself. After
  * {@link #MAX_IN_A_ROW} songs skipped by the rules in a row the next one plays, and it says so; skips
- * at a time give up as Trash Bin does.
+ * at a time give up as Trash Bin does. Rules, Trash Bin and community extensions {@link #claim} a play
+ * before they skip it, so one of them skips it.
  * <p>
  * Threading: states arrive on the bridge thread, and switches, sheets and menus call from the UI thread,
  * so every method that touches the play's fields is synchronized on this class.
@@ -49,6 +50,8 @@ final class Skips {
     private static boolean spared; // no skip at a time
     private static int inARow; // plays in a row the rules skipped
     private static int timer; // the latest skip waiting for its time; an older one does nothing
+    private static String claimed; // the play someone skipped last, kept even with every rule off
+    private static boolean claimedByTrashBin;
 
     /** An extension with a rule for skipping songs. */
     abstract static class Rule extends Port {
@@ -123,6 +126,7 @@ final class Skips {
             if (!key.equals(play)) startPlay(key);
             last = state;
             timer++; // a skip waiting on an older state is stale now
+            if (claimKey(state).equals(claimed)) skipped = true; // by a community extension or Trash Bin
             if (skipped || state.advertisement || state.episode) return;
             // Trash Bin skips its own songs, and a second skip would pass over the song after one.
             // isSongTrashed also loads the trash, which shouldSkip counts on.
@@ -154,6 +158,25 @@ final class Skips {
         if (!ruledOut) inARow = 0; // the song being left played, which ends a run of skips
         play = key;
         decided = skipped = ruledOut = spared = false;
+        if (claimed != null && !claimed.startsWith(key + " ")) claimed = null;
+    }
+
+    /**
+     * Takes the one skip of the play {@code state} shows: false once a rule, Trash Bin or a community
+     * extension has taken it. Only Trash Bin takes its own again, when switched off and on.
+     */
+    static synchronized boolean claim(Esperanto.PlayerState state, boolean trashBin) {
+        String key = claimKey(state);
+        if (key.equals(claimed) && !(trashBin && claimedByTrashBin)) return false;
+        claimed = key;
+        claimedByTrashBin = trashBin;
+        // So going back to the song before it isn't read as the user skipping this one.
+        if ((state.trackUri + " " + state.trackUid).equals(play)) skipped = true;
+        return true;
+    }
+
+    private static String claimKey(Esperanto.PlayerState state) {
+        return state.trackUri + " " + state.trackUid + " " + PlayerBridge.plays();
     }
 
     private static boolean byRules(Context context, List<Rule> rules, Esperanto.PlayerState state) {
@@ -220,6 +243,8 @@ final class Skips {
 
     private static void skip(Context context, Rule rule, Esperanto.PlayerState state, String why) {
         skipped = true;
+        claimed = claimKey(state);
+        claimedByTrashBin = false;
         String line = "Skipped " + (state.title == null ? "a song" : state.title) + ": " + why;
         Plays.skipNext(state, RandomSong.step(body -> {
             if (Esperanto.parseResult(body) == Esperanto.FORBIDDEN) {

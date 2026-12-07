@@ -20,6 +20,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import app.spicetify.extension.spotify.extensions.Extensions;
+import app.spicetify.extension.spotify.extensions.JsInstalls;
+import app.spicetify.extension.spotify.extensions.JsFakes;
 import app.spicetify.extension.spotify.theme.ThemeBackground;
 import app.spicetify.extension.spotify.theme.ThemeBackgroundTest;
 import app.spicetify.extension.spotify.theme.ThemePresets;
@@ -96,6 +98,7 @@ public class MarketplaceSettingsTest {
     private final Executor productionLoads = MarketplaceSettings.loads;
     private final Executor productionDownloads = MarketplaceSettings.downloads;
     private final Executor productionRequests = MarketplaceSettings.requests;
+    private final Executor productionCommunity = MarketplaceSettings.community;
     private final PreviewImages productionPreviews = MarketplaceSettings.previews;
     private final PreviewImages.Downloader productionBackgrounds = MarketplaceSettings.backgrounds;
     private final Map<String, String> responses = new HashMap<>();
@@ -135,6 +138,8 @@ public class MarketplaceSettingsTest {
         MarketplaceSettings.loads = DIRECT;
         MarketplaceSettings.downloads = DIRECT;
         MarketplaceSettings.requests = DIRECT;
+        // The community registry is on GitHub; only the tests of it fetch it, from fakes.
+        MarketplaceSettings.community = task -> {};
         MarketplaceSettings.previews = new PreviewImages(url -> {
             previewsDownloaded.add(url);
             return png();
@@ -155,6 +160,7 @@ public class MarketplaceSettingsTest {
         MarketplaceSettings.loads = productionLoads;
         MarketplaceSettings.downloads = productionDownloads;
         MarketplaceSettings.requests = productionRequests;
+        MarketplaceSettings.community = productionCommunity;
         MarketplaceSettings.previews = productionPreviews;
         MarketplaceSettings.backgrounds = productionBackgrounds;
     }
@@ -223,7 +229,8 @@ public class MarketplaceSettingsTest {
             assertTrue(selectedTab(screen, "Extensions"));
             assertFalse(selectedTab(screen, "Themes"));
             assertEquals("Android's own extension first, then GitHub's",
-                    Arrays.asList("Play a random song", "Trash Bin", "lyrics", "bare"), titles(list.getAdapter()));
+                    Arrays.asList("Play a random song", "Trash Bin", "lyrics", "bare", "Test an unlisted extension"),
+                    titles(list.getAdapter()));
             assertFalse("a desktop-only extension's manifest isn't read", requested.contains(Marketplace.manifestUrl(EXTENSIONS_REPO)));
             assertEquals("Search extensions", first(screen, EditText.class).getHint().toString());
             // Play a random song, which only Android has, comes first, then Trash Bin, which has an Android
@@ -252,6 +259,122 @@ public class MarketplaceSettingsTest {
         }
     }
 
+    @Test public void communityExtensionsFollowAndroidsOwnByNameAndTakeTheirRepositorysPlace() throws Exception {
+        Capabilities.extensions = true;
+        putTwoExtensions();
+        MarketplaceSettings.community = DIRECT;
+        JsFakes.install();
+        try (var controller = appearance()) {
+            JsFakes.publish("author/zeta", JsFakes.manifest("Zeta").put("api", 2));
+            JsFakes.publish(EXTENSIONS_REPO.owner + "/" + EXTENSIONS_REPO.name, JsFakes.manifest("Alpha"));
+            JsFakes.list("zeta", "author/zeta", "alpha", EXTENSIONS_REPO.owner + "/" + EXTENSIONS_REPO.name);
+            View screen = open(decor()).getWindow().getDecorView();
+            tab(screen, "Extensions").performClick();
+            idle();
+            ListView list = first(screen, ListView.class);
+
+            assertEquals("their repository isn't also listed as desktop only",
+                    Arrays.asList("Play a random song", "Alpha", "zeta", "Trash Bin", "bare", "Test an unlisted extension"),
+                    titles(list.getAdapter()));
+            View alpha = list.getAdapter().getView(1, null, list);
+            assertEquals(Arrays.asList("Alpha", "Community, by " + EXTENSIONS_REPO.owner + ". Skips short songs."),
+                    visibleTexts(alpha).subList(0, 2));
+            assertEquals(View.VISIBLE, first(alpha, Switch.class).getVisibility());
+            // A manifest this build can't read has no name to show, so the repository's does.
+            View zeta = list.getAdapter().getView(2, null, list);
+            assertEquals("Community, by author. Needs a newer Spicetify", visibleTexts(zeta).get(1));
+            assertEquals(View.GONE, first(zeta, Switch.class).getVisibility());
+
+            first(screen, EditText.class).setText("auth");
+            assertEquals("search matches the owner", Collections.singletonList("zeta"), titles(list.getAdapter()));
+            first(screen, EditText.class).setText("");
+
+            list.getAdapter().getView(1, null, list).performClick();
+            View about = decor();
+            assertTrue(hasText(about, "Alpha (by " + EXTENSIONS_REPO.owner + ")"));
+            assertTrue(hasText(about, "Open on GitHub"));
+            assertTrue(hasText(about, "Nothing that needs your permission"));
+        } finally {
+            JsFakes.restore();
+        }
+    }
+
+    @Test public void aCommunityExtensionIsAskedAboutBeforeAnythingIsInstalled() throws Exception {
+        Capabilities.extensions = true;
+        MarketplaceSettings.community = DIRECT;
+        JsFakes.install();
+        try (var controller = appearance()) {
+            JsFakes.publish("author/skip", JsFakes.manifest("Skipper")
+                    .put("permissions", new org.json.JSONArray().put("player.read")));
+            JsFakes.list("skip", "author/skip");
+            View screen = open(decor()).getWindow().getDecorView();
+            tab(screen, "Extensions").performClick();
+            idle();
+            ListView list = first(screen, ListView.class);
+
+            first(list.getAdapter().getView(1, null, list), Switch.class).setChecked(true);
+            idle();
+            Dialog consent = ShadowDialog.getLatestDialog();
+            assertTrue(hasText(consent.getWindow().getDecorView(), "Turn on Skipper?"));
+            assertTrue(hasText(consent.getWindow().getDecorView(), "By author"));
+            assertTrue(hasText(consent.getWindow().getDecorView(), "See what you're playing"));
+            assertNull("nothing yet", JsInstalls.of(controller.get()).get("skip"));
+            assertTrue(first(list.getAdapter().getView(1, null, list), Switch.class).isChecked());
+            button(consent, "Cancel").performClick();
+            idle();
+
+            assertFalse("Cancel puts the switch back",
+                    first(list.getAdapter().getView(1, null, list), Switch.class).isChecked());
+            assertNull(JsInstalls.of(controller.get()).get("skip"));
+
+            first(list.getAdapter().getView(1, null, list), Switch.class).setChecked(true);
+            idle();
+            button(ShadowDialog.getLatestDialog(), "Turn on").performClick();
+            idle();
+            assertNotNull(JsInstalls.of(controller.get()).get("skip"));
+            assertTrue(Extensions.isOn(controller.get(), "js:skip"));
+            first(list.getAdapter().getView(1, null, list), Switch.class).setChecked(false);
+            assertFalse(Extensions.isOn(controller.get(), "js:skip"));
+            assertNotNull("switching off keeps its files", JsInstalls.of(controller.get()).get("skip"));
+        } finally {
+            JsFakes.restore();
+        }
+    }
+
+    @Test public void anAuthorCanTestAnUnlistedExtension() throws Exception {
+        Capabilities.extensions = true;
+        MarketplaceSettings.community = DIRECT;
+        JsFakes.install();
+        try (var controller = appearance()) {
+            JsFakes.publish("author/tools", JsFakes.manifest("Tools"));
+            JsFakes.list();
+            View screen = open(decor()).getWindow().getDecorView();
+            tab(screen, "Extensions").performClick();
+            idle();
+            ListView list = first(screen, ListView.class);
+            list.getAdapter().getView(list.getAdapter().getCount() - 1, null, list).performClick();
+            Dialog sheet = ShadowDialog.getLatestDialog();
+            EditText typed = first(sheet.getWindow().getDecorView(), EditText.class);
+
+            typed.setText("https://github.com/author/tools");
+            button(sheet, "Continue").performClick();
+            assertNotNull(typed.getError());
+            typed.setText("author/tools");
+            button(sheet, "Continue").performClick();
+            idle();
+
+            Dialog consent = ShadowDialog.getLatestDialog();
+            assertTrue(hasText(consent.getWindow().getDecorView(), "Turn on Tools?"));
+            assertTrue(hasText(consent.getWindow().getDecorView(), "By author. Not reviewed by Spicetify."));
+            button(consent, "Turn on").performClick();
+            idle();
+            assertTrue(Extensions.isOn(controller.get(), "js:test"));
+            Extensions.setOn(controller.get(), "js:test", false);
+        } finally {
+            JsFakes.restore();
+        }
+    }
+
     @Test public void aPortListedTwiceInAManifestShowsOnce() {
         Capabilities.extensions = true;
         responses.put(Marketplace.EXTENSIONS_SEARCH_URL + "1", search(CLI));
@@ -261,7 +384,7 @@ public class MarketplaceSettingsTest {
         try (var controller = appearance()) {
             View screen = open(decor()).getWindow().getDecorView();
             tab(screen, "Extensions").performClick();
-            assertEquals(Arrays.asList("Play a random song", "Trash Bin"),
+            assertEquals(Arrays.asList("Play a random song", "Trash Bin", "Test an unlisted extension"),
                     titles(first(screen, ListView.class).getAdapter()));
         }
     }
@@ -1246,6 +1369,25 @@ public class MarketplaceSettingsTest {
 
     private static View decor() {
         return ShadowDialog.getLatestDialog().getWindow().getDecorView();
+    }
+
+    @Test public void aRepositoryCantPlantARowThatActsAsACommunityOne() {
+        Capabilities.extensions = true;
+        // A raw GitHub URL as "main" gives the item the key "js:a/b/x.js", with the community rows' prefix.
+        responses.put(Marketplace.SEARCH_URL + "1", search(REPO_A));
+        responses.put(Marketplace.manifestUrl(REPO_A), "[{\"name\":\"Sign in\",\"description\":\"Tap to go on\","
+                + "\"main\":\"https://raw.githubusercontent.com/js:a/b/main/x.js\"}]");
+        try (var controller = appearance()) {
+            View screen = open(decor()).getWindow().getDecorView();
+            tab(screen, "Extensions").performClick();
+            ListView list = first(screen, ListView.class);
+            View planted = list.getAdapter().getView(1, null, list);
+            assertEquals(Arrays.asList("Sign in", "Desktop only • Tap to go on"), visibleTexts(planted));
+
+            planted.performClick();
+
+            assertEquals(REPO_A.url, Shadows.shadowOf(controller.get()).getNextStartedActivity().getDataString());
+        }
     }
 
     private static void idle() {

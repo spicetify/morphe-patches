@@ -65,14 +65,14 @@ public final class Marketplace {
     }
 
     /** An answer over the size cap: a permanent answer, like a 404, that trying again won't change. */
-    static final class TooLargeException extends IOException {
+    public static final class TooLargeException extends IOException {
         TooLargeException(String url) {
             super("Too large: " + url);
         }
     }
 
     /** A download still running at its deadline. */
-    private static final class TooSlowException extends IOException {
+    public static final class TooSlowException extends IOException {
         TooSlowException(String url, IOException cause) {
             super("Too slow: " + url, cause);
         }
@@ -85,14 +85,35 @@ public final class Marketplace {
         return download(url, maxBytes, DOWNLOAD_DEADLINE_MILLIS);
     }
 
-    /**
-     * Reads a URL, refusing answers larger than {@code maxBytes} or still arriving after
-     * {@code deadlineMillis}. The timeouts restart with every byte, so a watchdog disconnects the
-     * call at the deadline, which also stops a host that trickles the headers.
-     */
+    /** Reads a URL, refusing answers larger than {@code maxBytes} or still arriving after {@code deadlineMillis}. */
     static byte[] download(String url, int maxBytes, long deadlineMillis) throws IOException {
-        long started = System.nanoTime();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMillis);
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        return guarded(connection, deadlineMillis, open -> {
+            int status = open.getResponseCode();
+            if (status == HttpURLConnection.HTTP_NOT_FOUND) throw new FileNotFoundException(url);
+            if (status == 403 || status == 429) throw new RateLimitException(url);
+            if (status != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + status + " for " + url);
+            // A size the answer declares over the cap is refused before any of its body arrives.
+            if (open.getContentLengthLong() > maxBytes) throw new TooLargeException(url);
+            try (InputStream input = open.getInputStream()) {
+                return readCapped(input, maxBytes, deadline, url);
+            }
+        });
+    }
+
+    /** What to do with an open connection, within {@link #guarded}'s deadline. */
+    public interface Exchange<T> {
+        T run(HttpURLConnection connection) throws IOException;
+    }
+
+    /**
+     * Runs {@code exchange} on {@code connection} with this extension's timeouts and User-Agent, then
+     * disconnects. The timeouts restart with every byte, so a watchdog disconnects the call after
+     * {@code deadlineMillis}, which also stops a host that trickles the headers.
+     */
+    public static <T> T guarded(HttpURLConnection connection, long deadlineMillis, Exchange<T> exchange)
+            throws IOException {
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(15000);
         connection.setRequestProperty("User-Agent", "spicetify-android-patches");
@@ -102,30 +123,29 @@ public final class Marketplace {
             connection.disconnect();
         }, deadlineMillis, TimeUnit.MILLISECONDS);
         try {
-            int status = connection.getResponseCode();
-            if (status == HttpURLConnection.HTTP_NOT_FOUND) throw new FileNotFoundException(url);
-            if (status == 403 || status == 429) throw new RateLimitException(url);
-            if (status != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + status + " for " + url);
-            // A size the answer declares over the cap is refused before any of its body arrives.
-            if (connection.getContentLengthLong() > maxBytes) throw new TooLargeException(url);
-            try (InputStream input = connection.getInputStream()) {
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                for (int read; (read = input.read(buffer)) > 0; ) {
-                    output.write(buffer, 0, read);
-                    if (output.size() > maxBytes) throw new TooLargeException(url);
-                    if (System.nanoTime() - started > deadlineMillis * 1_000_000) throw new TooSlowException(url, null);
-                }
-                return output.toByteArray();
-            }
+            return exchange.run(connection);
         } catch (IOException e) {
             // Once the watchdog cut the call off, that's why it failed, whatever the exception says.
-            if (cutOff.get() && !(e instanceof TooSlowException)) throw new TooSlowException(url, e);
+            if (cutOff.get() && !(e instanceof TooSlowException)) {
+                throw new TooSlowException(String.valueOf(connection.getURL()), e);
+            }
             throw e;
         } finally {
             watchdog.cancel(false);
             connection.disconnect();
         }
+    }
+
+    /** Reads {@code input} to its end, refusing more than {@code maxBytes}, or a read past {@code deadline} (nanoTime). */
+    public static byte[] readCapped(InputStream input, int maxBytes, long deadline, String url) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        for (int read; (read = input.read(buffer)) > 0; ) {
+            output.write(buffer, 0, read);
+            if (output.size() > maxBytes) throw new TooLargeException(url);
+            if (System.nanoTime() - deadline > 0) throw new TooSlowException(url, null);
+        }
+        return output.toByteArray();
     }
 
     /** One daemon thread for every download's deadline; it ends after a minute idle. */
