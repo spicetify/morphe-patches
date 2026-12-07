@@ -64,7 +64,7 @@ final class ListPlaylistsWithSong extends Port {
             String where = "#" + found[0] + (found[1] == 0 ? "" : ", added " + date.format(new Date(found[1] * 1000L)));
             rows.add(new LibraryRead.Row(playlist.title == null ? playlist.uri : playlist.title, where, sheet -> {
                 sheet.dismiss();
-                LibraryRead.open(activity, playlist.uri);
+                Links.open(activity, ID, playlist.uri);
             }));
         }
         String message = (rows.isEmpty() ? "Not in any of the " + mine : "In " + rows.size() + " of the " + mine)
