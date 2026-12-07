@@ -95,11 +95,21 @@ final class LocalData {
 
     /** A settings row that asks first, then runs {@code clear}. Its failures become extension {@code id}'s status. */
     static void clearRow(LinearLayout rows, String id, String title, String question, Runnable clear) {
+        confirmRow(rows, id, title, null, title + "?", question, "Clear", clear);
+    }
+
+    /** As {@link #clearRow}, for removing one kept thing, named by {@code title} and {@code detail}. */
+    static void removeRow(LinearLayout rows, String id, String title, String detail, Runnable remove) {
+        confirmRow(rows, id, title, detail, "Remove this?", title + ", " + detail, "Remove", remove);
+    }
+
+    private static void confirmRow(LinearLayout rows, String id, String title, String detail, String heading,
+            String question, String button, Runnable action) {
         Context context = rows.getContext();
-        SpotifyStyle.actionRow(rows, title, null, view -> Skips.tap(id, () ->
-                new SpotifySheet(context, title + "?", question)
-                        .primary("Clear", () -> {
-                            Skips.tap(id, clear);
+        SpotifyStyle.actionRow(rows, title, detail, view -> Skips.tap(id, () ->
+                new SpotifySheet(context, heading, question)
+                        .primary(button, () -> {
+                            Skips.tap(id, action);
                             return true;
                         })
                         .secondary("Cancel")
