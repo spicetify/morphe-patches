@@ -101,6 +101,12 @@ final class LocalData {
     /** As {@link #clearRow}, for removing one kept thing, named by {@code title} and {@code detail}. */
     static void removeRow(LinearLayout rows, String id, String title, String detail, Runnable remove) {
         confirmRow(rows, id, title, detail, "Remove this?", title + ", " + detail, "Remove", remove);
+        describeLastRow(rows, title, detail);
+    }
+
+    /** Has a screen reader say the detail of the last row too, which it otherwise leaves out of an action row. */
+    static void describeLastRow(LinearLayout rows, String title, String detail) {
+        if (detail != null) rows.getChildAt(rows.getChildCount() - 1).setContentDescription(title + ". " + detail);
     }
 
     private static void confirmRow(LinearLayout rows, String id, String title, String detail, String heading,

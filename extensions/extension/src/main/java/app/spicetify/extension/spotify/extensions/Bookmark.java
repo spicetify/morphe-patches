@@ -147,6 +147,7 @@ final class Bookmark extends Port {
             JSONObject bookmark = entry.getValue();
             SpotifyStyle.actionRow(holder, bookmark.optString(NAME), detail(bookmark), view -> Skips.tap(ID, () ->
                     open(context, entry.getKey(), bookmark, () -> draw(holder))));
+            LocalData.describeLastRow(holder, bookmark.optString(NAME), detail(bookmark));
         }
         LocalData.clearRow(holder, ID, "Delete all bookmarks", "None of them can be brought back.", () -> {
             BOOKMARKS.clear(context);
