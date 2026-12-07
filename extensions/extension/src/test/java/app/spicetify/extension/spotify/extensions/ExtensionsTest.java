@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -162,11 +163,16 @@ public class ExtensionsTest {
     }
 
     @Test
-    public void everyExtensionHasItsOwnIdATitleAndADescription() {
+    public void everyExtensionHasItsOwnIdAndDesktopKeyATitleAndADescription() {
         Set<String> ids = new HashSet<>();
+        Set<String> keys = new HashSet<>();
         for (Port port : Extensions.PORTS) {
             assertTrue("two extensions share " + port.id, ids.add(port.id));
             assertFalse(port.id, port.title.isEmpty() || port.description.isEmpty());
+            if (port.source == null) continue; // Android only
+            // owner/repo/main as the Marketplace builds it: no ./ and no URL, and matched in any case.
+            assertTrue(port.source, port.source.matches("[A-Za-z0-9-]+/[\\w.-]+(/(?!\\.\\.?/)[^/\\s:?#]+)+\\.m?js"));
+            assertTrue("two extensions share " + port.source, keys.add(port.source.toLowerCase(Locale.ROOT)));
         }
         assertTrue(ids.containsAll(Arrays.asList(Extensions.TRASH_BIN, Extensions.RANDOM_SONG, Extensions.SHUFFLE_PLUS,
                 Extensions.HIDE_PODCASTS)));
