@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -48,6 +49,9 @@ final class Marketplace {
     private static final int MAX_DESCRIPTION_CHARS = 300;
     /** A tap reads a theme's scripts one by one, looking for an image, so only the first few count. */
     private static final int MAX_INCLUDES = 5;
+    /** A file's raw URL: owner/repo, then, past the branch, its path. */
+    private static final Pattern RAW_FILE = Pattern.compile(
+            "https://raw\\.githubusercontent\\.com/([^/]+/[^/]+)/(?:refs/heads/)?[^/]+/(.+)", Pattern.CASE_INSENSITIVE);
 
     interface Fetcher {
         String get(String url) throws IOException;
@@ -378,10 +382,20 @@ final class Marketplace {
                 themes.add(new Theme(cap(title, MAX_NAME_CHARS), cap(description, MAX_DESCRIPTION_CHARS),
                         cap(author(item, repo), MAX_NAME_CHARS), previewUrl, null, repo.url, repo.stars,
                         repoIndex * 1000 + i, keywords(item, repo), null, null, Collections.emptyList(),
-                        repo.owner + "/" + repo.name + "/" + (main.startsWith("./") ? main.substring(2) : main)));
+                        extensionKey(repo, main)));
             }
         }
         return themes;
+    }
+
+    /**
+     * The owner/repo/main that {@link Extensions#port} knows an extension by: {@code main} without a
+     * leading {@code ./}, or, when it's a raw GitHub URL, that file's own repository and path.
+     */
+    private static String extensionKey(Repo repo, String main) {
+        Matcher raw = RAW_FILE.matcher(main);
+        if (raw.matches()) return raw.group(1) + "/" + raw.group(2);
+        return repo.owner + "/" + repo.name + "/" + (main.startsWith("./") ? main.substring(2) : main);
     }
 
     /** org.json's optString turns JSON null into "null"; only real strings count here. */
