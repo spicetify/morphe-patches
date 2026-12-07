@@ -50,6 +50,11 @@ public final class Extensions {
         add(WhatsThatGenre::new);
         add(WhoAdded::new);
         add(FindDuplicates::new);
+        add(AutoSkip::new);
+        add(SkipByDuration::new);
+        add(SkipAfterTime::new);
+        add(AiBandBlocker::new);
+        add(Basify::new);
 
         try {
             TrashBin.register();

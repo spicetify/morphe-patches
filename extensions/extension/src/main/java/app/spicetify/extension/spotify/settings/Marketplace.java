@@ -33,7 +33,7 @@ import org.json.JSONTokener;
  * The Spicetify Marketplace's themes and extensions, read from GitHub by the rules Marketplace uses
  * (spicetify/marketplace, FetchRemotes.ts and Utils.ts at ec6f772).
  */
-final class Marketplace {
+public final class Marketplace {
     static final String SEARCH_URL = "https://api.github.com/search/repositories"
             + "?q=topic%3Aspicetify-themes&sort=stars&order=desc&per_page=100&page=";
     static final String EXTENSIONS_SEARCH_URL = "https://api.github.com/search/repositories"
@@ -81,7 +81,7 @@ final class Marketplace {
     static final Fetcher HTTP = url -> new String(download(url, MAX_BYTES), StandardCharsets.UTF_8);
 
     /** Reads a URL, refusing answers larger than {@code maxBytes} or still arriving after a minute. */
-    static byte[] download(String url, int maxBytes) throws IOException {
+    public static byte[] download(String url, int maxBytes) throws IOException {
         return download(url, maxBytes, DOWNLOAD_DEADLINE_MILLIS);
     }
 

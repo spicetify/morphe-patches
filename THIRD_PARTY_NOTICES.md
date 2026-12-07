@@ -138,6 +138,27 @@ hides podcasts on Home and in Search, and audiobooks unless that option is
 turned off. It is reimplemented in Java for Spotify's Android screens, and no
 code is copied.
 
+The five auto-skip extensions follow the behavior of these desktop extensions,
+reimplemented in Java for Spotify's Android player, and no code is copied. The
+lists two of them use are downloaded at runtime and not bundled.
+
+- Auto Skip:
+  [daksh2k/Spicetify-stuff](https://github.com/daksh2k/Spicetify-stuff/tree/c53c30ab246ff32673bef24527e1a62fd935c7bf/Extensions/auto-skip)
+  (MIT), whose title words for each kind of song it keeps.
+- Skip by duration:
+  [Bergbok/Spicetify-Creations](https://github.com/Bergbok/Spicetify-Creations/tree/ba983fcc064ed99a11f05062459569108c666ba5/Extensions/auto-skip-tracks-by-duration)
+  (MIT).
+- Skip after timestamp:
+  [Aimarekin/Aimarekins-Spicetify-Extensions](https://github.com/Aimarekin/Aimarekins-Spicetify-Extensions/tree/82dbbaec37540e82dcd11d897646c0fdb068c3e8/skip-after-timestamp)
+  (CC BY-NC 4.0).
+- AI Band Blocker:
+  [Reginald-Gillespie/Spotify-AI-Band-Blocker](https://github.com/Reginald-Gillespie/Spotify-AI-Band-Blocker/tree/44d2bca83aa2db2ada58e320b3c37261a82874c5)
+  (MIT). The artist list comes from zoundhub.com.
+- Basify:
+  [Phonkers-Base-Organization/Basify](https://github.com/Phonkers-Base-Organization/Basify/tree/7c3e3389d33d7cf997d007afe5bfef8e1610f73c)
+  (Apache-2.0). Artist labels come from Phonkersbase and blocked distributor
+  names from the repository's `src/constants/distributors.js`.
+
 ## APK reverse engineering skill
 
 `.agents/skills/apk-reverse` contains the skill directory from
