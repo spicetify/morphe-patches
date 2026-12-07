@@ -6,7 +6,8 @@
 With --base (a pull request), only entries OLD.json lacks are fetched. Without it (the daily run),
 all are. The rules are the ones in docs/extensions.md. Everything read is untrusted: none of it
 runs, URLs are built only from checked values, redirects are refused, and free text is printed
-with ascii(), so it can't forge workflow commands or hide behind control characters.
+with ascii() and "#" escaped, so it can't hide behind control characters or forge a workflow
+command: Actions reads "::" at the start of a line, and "##[" anywhere in one.
 """
 
 import argparse
@@ -35,6 +36,11 @@ class Invalid(Exception):
 def need(condition, message):
     if not condition:
         raise Invalid(message)
+
+
+def safe(value):
+    """An untrusted value, as the log may show it."""
+    return ascii(value).replace("#", "\\x23")
 
 
 def parse(data, **options):
@@ -122,9 +128,9 @@ def check_manifest(data):
         text(manifest.get(key), limit, f'"{key}"')
     need(is_path(manifest.get("script")), '"script" breaks the path rule')
     for permission in items(manifest, "permissions"):
-        need(permission in PERMISSIONS, f"needs a newer Spicetify: unknown permission {ascii(permission)}")
+        need(permission in PERMISSIONS, f"needs a newer Spicetify: unknown permission {safe(permission)}")
     for host in items(manifest, "hosts", 8):
-        need(is_host(host), f"host {ascii(host)} is not allowed")
+        need(is_host(host), f"host {safe(host)} is not allowed")
     for menu in items(manifest, "menus", 4):
         need(isinstance(menu, dict) and is_id(menu.get("id")), 'a menu needs an "id" of [a-z0-9_]{1,32}')
         on = menu.get("on")
@@ -168,7 +174,7 @@ def fetch(url, limit, token=None):
         reason = {301: "moved (renamed or transferred)", 404: "not found"}.get(error.code, f"HTTP {error.code}")
         raise Invalid(f"{url}: {reason}") from None
     except (OSError, http.client.HTTPException) as error:
-        raise Invalid(f"{url}: {ascii(error)}") from None
+        raise Invalid(f"{url}: {safe(error)}") from None
 
 
 def check_listing(entry, fetch, token):
@@ -187,11 +193,11 @@ def check_listing(entry, fetch, token):
         raise Invalid("the script is not UTF-8") from None
     titles = [item["title"] for key in ("menus", "settings") for item in manifest.get(key) or []]
     return "\n".join((
-        f"  name: {ascii(manifest['name'])}, version {ascii(manifest['version'])}",
-        f"  description: {ascii(manifest['description'])}",
+        f"  name: {safe(manifest['name'])}, version {safe(manifest['version'])}",
+        f"  description: {safe(manifest['description'])}",
         f"  permissions: {', '.join(manifest.get('permissions') or []) or 'none'}",
         f"  hosts: {', '.join(manifest.get('hosts') or []) or 'none'}",
-        f"  menu and setting titles: {ascii(titles)}",
+        f"  menu and setting titles: {safe(titles)}",
         f"  script: https://github.com/{repo}/blob/{branch}/{folder}{manifest['script']} ({len(script)} bytes)"))
 
 

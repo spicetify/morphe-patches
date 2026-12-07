@@ -193,8 +193,8 @@ class ListingTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("changes a listed extension", output)
 
-    def test_untrusted_text_cannot_start_a_line(self):
-        hostile = "x\n::add-mask::y"
+    def test_untrusted_text_cannot_start_a_line_or_a_command(self):
+        hostile = "x\n::a::y##[b]"  # Actions also reads "##[" anywhere in a line
         self.files[RAW + "spicetify-android.json"] = manifest(
             name=hostile, description=hostile, version=hostile,
             menus=[{"id": "a", "on": ["track"], "title": hostile}])
@@ -206,6 +206,7 @@ class ListingTest(unittest.TestCase):
         output += self.run_main(ENTRY)[1]
         output += self.run_main({**ENTRY, "id": hostile})[1]
         self.assertFalse([line for line in output.splitlines() if line.startswith("::")], output)
+        self.assertNotIn("##[", output)
 
     def test_a_missing_registry_fails_and_a_missing_base_checks_everything(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
