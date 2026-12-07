@@ -30,7 +30,7 @@ final class Skips {
     static final String UNDECIDED = "";
     static final int MAX_IN_A_ROW = 10;
     /** A song left within this much of its length ran to its end, crossfade included. */
-    private static final long END_MARGIN_MILLIS = 15_000;
+    static final long END_MARGIN_MILLIS = 15_000;
     private static final int REMEMBERED = 20;
 
     private static final PlayerBridge.StateListener LISTENER = Skips::onState;
@@ -221,7 +221,7 @@ final class Skips {
     private static void skip(Context context, Rule rule, Esperanto.PlayerState state, String why) {
         skipped = true;
         String line = "Skipped " + (state.title == null ? "a song" : state.title) + ": " + why;
-        PlayerBridge.call(Esperanto.CONTEXT_PLAYER, "SkipNext", Esperanto.skipNext(), RandomSong.step(body -> {
+        Plays.skipNext(state, RandomSong.step(body -> {
             if (Esperanto.parseResult(body) == Esperanto.FORBIDDEN) {
                 Extensions.status(rule.id, "Spotify refused the skip");
             } else if (rule.announces) {

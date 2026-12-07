@@ -310,6 +310,19 @@ public class ExtensionMenusTest {
         assertEquals("Break failed: java.lang.IllegalStateException: broke", Extensions.latestStatus("test_menu"));
     }
 
+    @Test
+    public void aMenusNamesLabelWhatTheExtensionsSave() {
+        Extensions.setOn(context, Extensions.TRASH_BIN, true);
+        ExtensionMenus.trackItems(new Track(new NamedMetadata("spotify:track:named", "Song", "Singer")));
+        ExtensionMenus.artistItems(new Artist(new NamedMetadata("spotify:artist:named", "Band", null)));
+
+        assertArrayEquals(new String[] {"Song", "Singer"}, ExtensionMenus.label("spotify:track:named"));
+        assertArrayEquals(new String[] {"Band", null}, ExtensionMenus.label("spotify:artist:named"));
+        assertArrayEquals("no menu named it", new String[] {"Unnamed song", null},
+                ExtensionMenus.label("spotify:track:other"));
+        assertArrayEquals(new String[] {"Unnamed artist", null}, ExtensionMenus.label("spotify:artist:other"));
+    }
+
     /** A port with one action in each menu, which records the item it ran on. */
     private void addPort() {
         port = new Port("test_menu", null, "Menu port", "A port with menu actions.") {
@@ -333,16 +346,22 @@ public class ExtensionMenusTest {
 
     /** Every text in {@code sheet}, in order. */
     static List<String> texts(Dialog sheet) {
+        return texts(sheet.getWindow().getDecorView());
+    }
+
+    static List<String> texts(View root) {
         List<String> texts = new ArrayList<>();
-        for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
-            texts.add(view.getText().toString());
-        }
+        for (TextView view : textViews(root, new ArrayList<>())) texts.add(view.getText().toString());
         return texts;
     }
 
     /** Taps the row of {@code sheet} that shows {@code text}. */
     static void tap(Dialog sheet, String text) {
-        for (TextView view : textViews(sheet.getWindow().getDecorView(), new ArrayList<>())) {
+        tap(sheet.getWindow().getDecorView(), text);
+    }
+
+    static void tap(View root, String text) {
+        for (TextView view : textViews(root, new ArrayList<>())) {
             if (!view.getText().toString().equals(text)) continue;
             View row = view;
             while (!row.hasOnClickListeners()) row = (View) row.getParent();
@@ -350,7 +369,7 @@ public class ExtensionMenusTest {
             shadowOf(Looper.getMainLooper()).idle();
             return;
         }
-        throw new AssertionError("No " + text + " in " + texts(sheet));
+        throw new AssertionError("No " + text + " in " + texts(root));
     }
 
     private static List<TextView> textViews(View view, List<TextView> found) {
@@ -369,7 +388,7 @@ public class ExtensionMenusTest {
     }
 
     /** Stands in for CollectionTrack: R8 renamed its getter, but protobuf-lite needs the field's name. */
-    private static final class Track {
+    static final class Track {
         @SuppressWarnings({"unused", "FieldCanBeLocal"})
         private final Object trackMetadata_;
 
@@ -379,7 +398,7 @@ public class ExtensionMenusTest {
     }
 
     /** Stands in for CollectionArtist, the same way. */
-    private static final class Artist {
+    static final class Artist {
         @SuppressWarnings({"unused", "FieldCanBeLocal"})
         private final Object artistMetadata_;
 
@@ -398,6 +417,29 @@ public class ExtensionMenusTest {
 
         public String getLink() {
             return link;
+        }
+    }
+
+    /** Metadata with a name too, and a track's {@code artist_} list. */
+    public static final class NamedMetadata {
+        private final String link;
+        private final String name;
+        @SuppressWarnings({"unused", "FieldCanBeLocal"})
+        private final List<NamedMetadata> artist_;
+
+        NamedMetadata(String link, String name, String artist) {
+            this.link = link;
+            this.name = name;
+            artist_ = artist == null ? Collections.emptyList()
+                    : Collections.singletonList(new NamedMetadata("spotify:artist:by", artist, null));
+        }
+
+        public String getLink() {
+            return link;
+        }
+
+        public String getName() {
+            return name;
         }
     }
 

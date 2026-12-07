@@ -11,7 +11,9 @@ import app.spicetify.extension.spotify.settings.SpotifySheet;
 import app.spicetify.extension.spotify.settings.SpotifyStyle;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -43,6 +45,13 @@ public final class ExtensionMenus {
     private static final String SHUFFLE_TITLE = "Shuffle+ this playlist";
     private static final String TRACK_METADATA = "trackMetadata_";
     private static final String ARTIST_METADATA = "artistMetadata_";
+    /** What the latest menus called their items: uri to {name, first artist or null}. Guarded by itself. */
+    private static final Map<String, String[]> LABELS = new LinkedHashMap<String, String[]>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String[]> eldest) {
+            return size() > 50;
+        }
+    };
 
     private ExtensionMenus() {}
 
@@ -237,11 +246,54 @@ public final class ExtensionMenus {
             Object metadata = metadataField.get(target);
             if (metadata == null) return null;
             Object link = metadata.getClass().getMethod("getLink").invoke(metadata);
-            return link instanceof String && !((String) link).isEmpty() ? (String) link : null;
+            if (!(link instanceof String) || ((String) link).isEmpty()) return null;
+            remember((String) link, metadata);
+            return (String) link;
         } catch (Exception e) {
             Log.w("Spicetify", "Couldn't read the menu's " + field, e);
             Extensions.status(Extensions.TRASH_BIN, "Couldn't read the menu's " + field + ": " + e);
             return null;
+        }
+    }
+
+    /**
+     * What to call {@code uri} in what an extension saves, {name, first artist or null}: as its menu did,
+     * which needs no request, or by the playing song's title.
+     */
+    static String[] label(String uri) {
+        synchronized (LABELS) {
+            String[] found = LABELS.get(uri);
+            if (found != null) return found;
+        }
+        Esperanto.PlayerState state = PlayerBridge.lastState();
+        if (state != null && uri.equals(state.trackUri) && state.title != null) {
+            return new String[] {state.title, state.artistName};
+        }
+        return new String[] {uri.startsWith("spotify:artist:") ? "Unnamed artist" : "Unnamed song", null};
+    }
+
+    /**
+     * Keeps the name in a menu's metadata for {@link #label}: {@code getName()}, and a track's first
+     * artist from its {@code artist_} list. Without them only the label is poorer.
+     */
+    private static void remember(String uri, Object metadata) {
+        try {
+            Object name = metadata.getClass().getMethod("getName").invoke(metadata);
+            if (!(name instanceof String) || ((String) name).isEmpty()) return;
+            String by = null;
+            if (uri.startsWith("spotify:track:")) {
+                Field artists = metadata.getClass().getDeclaredField("artist_");
+                artists.setAccessible(true);
+                List<?> list = (List<?>) artists.get(metadata);
+                if (list != null && !list.isEmpty()) {
+                    by = (String) list.get(0).getClass().getMethod("getName").invoke(list.get(0));
+                }
+            }
+            synchronized (LABELS) {
+                LABELS.put(uri, new String[] {(String) name, by});
+            }
+        } catch (Exception e) {
+            Log.w("Spicetify", "Couldn't read a name from the menu", e);
         }
     }
 }
