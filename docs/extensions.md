@@ -14,6 +14,7 @@ Users need the **Spicetify extensions** patch and Android 8 or later.
 - [Permissions](#permissions)
 - [API](#api-v1)
 - [Updates and removal](#updates-and-removal)
+- [What isn't protected](#what-isnt-protected)
 
 ## Publish
 
@@ -215,8 +216,8 @@ toast per 3 seconds.
 - **Permission.** A call without it is refused.
 - **Tap.** Calls marked "tap" work only after the user tapped your menu item, settings button or
   sheet row. A tap allows one sheet, one open, one copy and one play, for 10 minutes, and only
-  while Spotify is on screen. So no music starts and no sheet, link or copy happens on its own.
-  Toasts and status lines need no tap.
+  while Spotify is on screen. So no sheet, link, copy or `play` happens on its own. Skips, toasts
+  and status lines need no tap.
 - **Ads.** Every player call is refused while an ad plays, and before the first state arrives.
 - **Guard.** 5 player calls in 10 seconds.
 - **URIs.** Only track, album, artist, playlist, show, episode, chapter, clip and local URIs cross,
@@ -256,3 +257,12 @@ Removing an entry, or changing its `repo`, `branch` or `dir`, stops the extensio
 it off and deletes its code and grant. What it stored stays on the phone. An online phone drops a
 removed extension within 6 hours of the merge, plus a few minutes of GitHub's cache. An offline one
 keeps running what it has.
+
+## What isn't protected
+
+- Review happens when an entry is added. Later pushes reach users without it, and a force push can
+  erase what ran before from the repository's history.
+- The ping only stops a script that stops answering. One that keeps yielding runs, and can use
+  battery, for as long as it's on.
+- The sandbox is as strong as the phone's WebView. Spotify's own web pages share its renderer
+  process, so a Chromium renderer bug could let a script reach them.
