@@ -68,6 +68,7 @@ final class JsApi {
         final String id;
         /** What this session runs; a reinstall under the same id makes another. */
         final JsInstalls.Installed extension;
+        /** "Name (by owner)", as the user sees it. */
         final String name;
         final JsManifest.Grant grant;
         final TrashBin.Guard guard = new TrashBin.Guard();
@@ -85,7 +86,7 @@ final class JsApi {
         Session(JsInstalls.Installed extension) {
             this.id = extension.source.id;
             this.extension = extension;
-            this.name = extension.manifest.name;
+            this.name = extension.source.label(extension.manifest.name);
             this.grant = extension.grant;
         }
     }
@@ -563,7 +564,7 @@ final class JsApi {
         allowed(session, Use.SHEET);
         JSONObject options = args.optJSONObject(0);
         if (options == null) throw new Refused("It takes {title, message, rows}");
-        String title = string(options.opt("title"), 60, "the title");
+        String title = JsManifest.oneLine(string(options.opt("title"), 60, "the title"));
         String message = options.isNull("message") ? null : string(options.opt("message"), 500, "the message");
         JSONArray asked = options.optJSONArray("rows");
         if (asked != null && asked.length() > 200) throw new Refused("A sheet holds 200 rows");
@@ -573,7 +574,7 @@ final class JsApi {
             if (item == null) throw new Refused("A row is {id, title, description}");
             Row row = new Row();
             row.id = item.isNull("id") ? null : string(item.opt("id"), 100, "a row's id");
-            row.title = string(item.opt("title"), 100, "a row's title");
+            row.title = JsManifest.oneLine(string(item.opt("title"), 100, "a row's title"));
             row.description = item.isNull("description") ? null : string(item.opt("description"), 200, "a row's description");
             rows.add(row);
         }
@@ -587,7 +588,7 @@ final class JsApi {
     private void showSheet(Session session, Activity activity, String title, String message, List<Row> rows, Reply reply) {
         try {
             if (session.stopped) return;
-            // The extension's name sits under its title, so it can't pass for Spotify.
+            // Its name and owner sit under its title, so it can't pass for Spotify.
             SpotifySheet sheet = new SpotifySheet(activity, title, session.name);
             LinearLayout list = SpotifyStyle.column(sheet.getContext());
             if (message != null) SpotifyStyle.infoRow(list, message, null);

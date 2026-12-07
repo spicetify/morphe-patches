@@ -32,7 +32,8 @@ public final class JsPort extends Port {
     private final JsManifest manifest;
 
     private JsPort(JsInstalls.Installed extension) {
-        super(JsApi.portId(extension.source.id), null, extension.manifest.name, extension.manifest.description);
+        super(JsApi.portId(extension.source.id), null, extension.source.label(extension.manifest.name),
+                extension.manifest.description);
         registryId = extension.source.id;
         manifest = extension.manifest;
     }
@@ -89,7 +90,8 @@ public final class JsPort extends Port {
     private static void revoked(Context context, JsInstalls.Installed gone) {
         String id = portId(gone.source.id);
         Extensions.setOn(context, id, false);
-        String line = gone.manifest.name + " left the registry, so it's off and removed. What it stored stays on this phone.";
+        String line = gone.source.label(gone.manifest.name)
+                + " left the registry, so it's off and removed. What it stored stays on this phone.";
         Extensions.status(id, line);
         JsInstalls.of(context).notices.add(line);
         new Handler(Looper.getMainLooper()).post(() -> {
@@ -149,13 +151,13 @@ public final class JsPort extends Port {
         return actions("playlist", uri);
     }
 
-    /** The manifest's items for a menu, each with the extension's name under it. */
+    /** The manifest's items for a menu, each with the extension's name and owner under it. */
     private List<Action> actions(String kind, String uri) {
         List<Action> actions = new ArrayList<>();
         if (JsApi.clean(uri) == null) return actions;
         for (JsManifest.Menu menu : manifest.menus) {
             if (menu.on.contains(kind)) {
-                actions.add(new Action(menu.title, manifest.name, activity -> JsSandbox.menu(registryId, menu.id, uri)));
+                actions.add(new Action(menu.title, title, activity -> JsSandbox.menu(registryId, menu.id, uri)));
             }
         }
         return actions;
@@ -183,7 +185,7 @@ public final class JsPort extends Port {
                         (button, checked) -> Skips.tap(id, () -> save(installs, extension, setting.id, checked)));
             } else if ("text".equals(setting.type)) {
                 // The sheet that edits it names the extension too, so its title can't pass for Spotify's.
-                String takes = "For " + extension.manifest.name + ". "
+                String takes = "For " + title + ". "
                         + (setting.description == null ? "" : setting.description + " ")
                         + "Never type your password here.";
                 Skips.valueRow(rows, id, setting.title, takes, InputType.TYPE_CLASS_TEXT,
@@ -200,7 +202,7 @@ public final class JsPort extends Port {
         SpotifyStyle.actionRow(rows, "What it can do", "Version " + extension.manifest.version, view -> Skips.tap(id, () -> {
             LinearLayout list = SpotifyStyle.column(context);
             permissionRows(list, extension.grant, extension.manifest.hasMenus());
-            new SpotifySheet(context, extension.manifest.name, null).scrolling(list).secondary("Close").show();
+            new SpotifySheet(context, title, null).scrolling(list).secondary("Close").show();
         }));
     }
 
@@ -213,7 +215,7 @@ public final class JsPort extends Port {
                 view -> Skips.tap(id, () -> {
                     LinearLayout list = SpotifyStyle.column(context);
                     permissionRows(list, JsManifest.Grant.of(update), update.hasMenus());
-                    new SpotifySheet(context, "Update " + extension.manifest.name + "?", "It asks for:")
+                    new SpotifySheet(context, "Update " + title + "?", "It asks for:")
                             .scrolling(list)
                             .primary("Update", () -> {
                                 Skips.tap(id, () -> {

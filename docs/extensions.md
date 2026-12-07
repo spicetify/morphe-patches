@@ -186,7 +186,7 @@ All are under `spicetify.` and return a Promise, which rejects with an `Error` t
 | `catalog.lookup(uris)` | a list of the objects below; URIs Spotify doesn't know are left out | |
 | `storage.get(key)` | the value, or `null` | |
 | `storage.set(key, value)` | nothing; `null` removes | |
-| `ui.toast(text)` | nothing; the toast starts with your extension's name | |
+| `ui.toast(text)` | nothing; the toast reads "Name (by owner): text" | |
 | `ui.status(text)` | nothing | |
 | `ui.sheet({title, message, rows})` | the tapped row's `id`, or `null` | tap |
 | `ui.open(url)` | nothing; `https` on a declared host, or a `spotify:` item URI kept inside Spotify | tap |
@@ -200,7 +200,8 @@ All are under `spicetify.` and return a Promise, which rejects with an `Error` t
 - artist: `{uri, name, albumUris}`
 
 A sheet row is `{id?, title, description?}`. A row with an `id` can be tapped, and one without is
-text. Sheets have no text fields, and the app puts your extension's name under the title.
+text. Sheets have no text fields, and the app puts your extension's name and owner, "Name (by
+owner)", under the title. Menu rows carry the same, so a rename can't hide who wrote it.
 
 Limits: 200 sheet rows, 60 characters of sheet title, 500 of message, 100 per row title, 200 per
 row description. 200 characters for `toast` and `status`, 10,000 for `copy`. 10,000 tracks per

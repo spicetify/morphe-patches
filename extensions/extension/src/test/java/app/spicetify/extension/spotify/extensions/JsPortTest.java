@@ -90,7 +90,7 @@ public class JsPortTest {
         idle();
         Dialog sheet = ShadowDialog.getLatestDialog();
         List<String> texts = ExtensionMenusTest.texts(sheet);
-        assertEquals("Skip short", texts.get(texts.indexOf("Never skip this song") + 1));
+        assertEquals("Skip short (by someone)", texts.get(texts.indexOf("Never skip this song") + 1));
         ExtensionMenusTest.tap(sheet, "Never skip this song");
         idle();
 
@@ -112,9 +112,9 @@ public class JsPortTest {
 
         assertFalse(Extensions.isOn(context, PORT));
         assertTrue(run.contains("stop(\"skip-short\")") || JsSandbox.webView() == null);
-        assertEquals("its port stays", "Skip short", Extensions.title(PORT));
+        assertEquals("its port stays", "Skip short (by someone)", Extensions.title(PORT));
         assertEquals(1, JsInstalls.of(context).notices.size());
-        assertTrue(ShadowToast.getTextOfLatestToast().contains("left the registry"));
+        assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Skip short (by someone) left the registry"));
         Extensions.setOn(context, PORT, true);
         idle();
         assertFalse("it can't be switched back on", Extensions.isOn(context, PORT));
@@ -141,7 +141,7 @@ public class JsPortTest {
 
         JsPort.load(context);
 
-        assertEquals("Skip short", Extensions.title(PORT));
+        assertEquals("Skip short (by someone)", Extensions.title(PORT));
         assertEquals("Skips short songs.", Extensions.description(PORT));
         assertFalse("not among Android's own", Extensions.androidOnly().contains(PORT));
 
@@ -163,7 +163,7 @@ public class JsPortTest {
         turnOn();
 
         assertEquals(1, Extensions.PORTS.stream().filter(port -> port.id.equals(PORT)).count());
-        assertEquals("Skip shorter", Extensions.title(PORT));
+        assertEquals("Skip shorter (by someone)", Extensions.title(PORT));
         ready();
         assertTrue("the old worker stopped first", run.stream().anyMatch(s -> s.startsWith("start(\"skip-short\"")));
     }
@@ -191,11 +191,12 @@ public class JsPortTest {
 
         ExtensionMenusTest.tap(rows, "Shortest song (seconds)");
         assertTrue("the editing sheet names the extension", ExtensionMenusTest.texts(ShadowDialog.getLatestDialog())
-                .contains("For Skip short. Never type your password here."));
+                .contains("For Skip short (by someone). Never type your password here."));
         ShadowDialog.getLatestDialog().cancel();
 
         ExtensionMenusTest.tap(rows, "What it can do");
         List<String> can = ExtensionMenusTest.texts(ShadowDialog.getLatestDialog());
+        assertTrue(can.toString(), can.contains("Skip short (by someone)"));
         assertTrue(can.contains("See what you're playing"));
         assertTrue(can.contains("Connect to example.com"));
         assertTrue(can.contains("It can send what it sees to these sites."));
@@ -216,6 +217,7 @@ public class JsPortTest {
         ExtensionMenusTest.tap(rows, "Review update");
         Dialog sheet = ShadowDialog.getLatestDialog();
         assertTrue(ExtensionMenusTest.texts(sheet).contains("Read your playlists, albums and Liked Songs"));
+        assertTrue(ExtensionMenusTest.texts(sheet).contains("Update Skip short (by someone)?"));
         ExtensionMenusTest.tap(sheet, "Update");
         idle();
 

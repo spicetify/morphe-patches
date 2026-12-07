@@ -291,6 +291,7 @@ public class MarketplaceSettingsTest {
 
             list.getAdapter().getView(1, null, list).performClick();
             View about = decor();
+            assertTrue(hasText(about, "Alpha (by " + EXTENSIONS_REPO.owner + ")"));
             assertTrue(hasText(about, "Open on GitHub"));
             assertTrue(hasText(about, "Nothing that needs your permission"));
         } finally {

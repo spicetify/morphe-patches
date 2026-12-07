@@ -423,7 +423,7 @@ final class MarketplaceSettings extends LinearLayout {
                     manifest.hasMenus());
         }
         SpotifyStyle.actionRow(rows, "Open on GitHub", listing.source.repo, view -> openLink(listing.source.page()));
-        new SpotifySheet(screen, name(listing), manifest == null ? null : manifest.description)
+        new SpotifySheet(screen, listing.source.label(name(listing)), manifest == null ? null : manifest.description)
                 .scrolling(rows)
                 .secondary("Close")
                 .show();

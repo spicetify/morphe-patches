@@ -53,6 +53,8 @@ public final class JsManifest {
     /** Control characters and the ones that reorder text, which could dress a name up as something else. */
     private static final Pattern UNSEEN = Pattern.compile(
             "[\\p{Cc}\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]");
+    /** Spaces and blank letters that take room, which could push what follows a name off a toast. */
+    private static final Pattern PADDING = Pattern.compile("[\\p{Zs}\\u115f\\u1160\\u2800\\u3164\\uffa0]+");
 
     public final String name;
     public final String description;
@@ -270,6 +272,14 @@ public final class JsManifest {
         /** {@code repo}'s owner, as "Community, by" names it. */
         public String owner() {
             return repo.substring(0, repo.indexOf('/'));
+        }
+
+        /**
+         * {@code name} as toasts, sheets and menu rows show it. A manifest can rename an extension to anything
+         * after review, even "Spotify" or nothing, so the owner from the registry entry always follows.
+         */
+        public String label(String name) {
+            return (PADDING.matcher(name).replaceAll(" ").trim() + " (by " + owner() + ")").trim();
         }
 
         /** The folder on GitHub, for "Open on GitHub". */

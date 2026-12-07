@@ -289,7 +289,7 @@ public class ExtensionSettingsTest {
             JsPort.check(context);
             JsPort.turnOn(context, installs.install(JsInstalls.download(installs.fetchListings(Runnable::run).get(0).source)));
             try (var controller = extensionsPage()) {
-                row(decor(), "Skipper").performClick();
+                row(decor(), "Skipper (by author)").performClick();
                 assertTrue(visibleTexts(decor()).contains("By author. Never type your password here."));
                 assertTrue(visibleTexts(decor()).contains("What it can do"));
             }
@@ -300,7 +300,7 @@ public class ExtensionSettingsTest {
 
             try (var controller = extensionsPage()) {
                 assertTrue(visibleTexts(decor()).contains(
-                        "Skipper left the registry, so it's off and removed. What it stored stays on this phone."));
+                        "Skipper (by author) left the registry, so it's off and removed. What it stored stays on this phone."));
             }
         } finally {
             JsFakes.restore();

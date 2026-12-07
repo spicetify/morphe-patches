@@ -64,6 +64,7 @@ public class JsApiTest {
     private final JsInstalls.Fetcher fetcher = JsInstalls.fetcher;
     private final JsFetch.Opener opener = JsFetch.opener;
     private JsApi api;
+    private String name = "Skip short";
     private int calls;
     private int seen;
 
@@ -420,7 +421,7 @@ public class JsApiTest {
 
         ok("ui.toast", "Hello\nSpotify");
 
-        assertEquals("Skip short: Hello Spotify", ShadowToast.getTextOfLatestToast());
+        assertEquals("Skip short (by a): Hello Spotify", ShadowToast.getTextOfLatestToast());
         assertTrue(error("ui.toast", "again").contains("3 seconds"));
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
         ok("ui.toast", "again");
@@ -445,7 +446,7 @@ public class JsApiTest {
         shadowOf(Looper.getMainLooper()).idle();
         Dialog dialog = ShadowDialog.getLatestDialog();
         List<String> texts = ReadHarness.texts(dialog.getWindow().getDecorView());
-        assertEquals("under the title", "Skip short", texts.get(texts.indexOf("Pick") + 1));
+        assertEquals("under the title", "Skip short (by a)", texts.get(texts.indexOf("Pick") + 1));
         assertTrue(texts.contains("One of these"));
         assertTrue(error("ui.sheet", sheet).contains("after a tap"));
         click(dialog.getWindow().getDecorView(), "Play it");
@@ -459,6 +460,26 @@ public class JsApiTest {
         shadowOf(Looper.getMainLooper()).idle();
         ShadowDialog.getLatestDialog().cancel();
         assertEquals(JSONObject.NULL, reply(second).get("ok"));
+    }
+
+    @Test
+    public void aFakedNameStillSaysWhoItsByAndSheetTitlesAreOneLine() throws Exception {
+        ActivityTracker.install(context);
+        Robolectric.buildActivity(Activity.class).setup();
+        // Blanks that take room would push the owner off a toast's two lines.
+        name = "Spotify" + "\u3164\u2800\u3000".repeat(14);
+        start("", "");
+
+        ok("ui.toast", "Sign in again");
+        assertEquals("Spotify (by a): Sign in again", ShadowToast.getTextOfLatestToast());
+
+        api.tapped("ext");
+        call("ui.sheet", new JSONObject().put("title", "Log\u202ein").put("rows",
+                new JSONArray().put(new JSONObject().put("title", "one\ntwo"))));
+        shadowOf(Looper.getMainLooper()).idle();
+        List<String> texts = ReadHarness.texts(ShadowDialog.getLatestDialog().getWindow().getDecorView());
+        assertEquals("Spotify (by a)", texts.get(texts.indexOf("Log in") + 1));
+        assertTrue(texts.toString(), texts.contains("one two"));
     }
 
     @Test
@@ -588,7 +609,7 @@ public class JsApiTest {
 
     /** Installs "Skip short" as {@code ext} with {@code permissions} and {@code hosts}, space separated, and starts it. */
     private void start(String permissions, String hosts) throws Exception {
-        JSONObject manifest = JsManifestTest.manifest();
+        JSONObject manifest = JsManifestTest.manifest().put("name", name);
         if (!permissions.isEmpty()) manifest.put("permissions", new JSONArray(Arrays.asList(permissions.split(" "))));
         if (!hosts.isEmpty()) manifest.put("hosts", new JSONArray(Arrays.asList(hosts.split(" "))));
         JsInstalls.fetcher = (url, max) -> {
