@@ -93,6 +93,26 @@ public class EsperantoTest {
     }
 
     @Test
+    public void parseStateReadsTheNamesOfTheArtistTheAlbumAndTheList() throws IOException {
+        Wire.Writer contextTrack = new Wire.Writer();
+        contextTrack.string(1, "spotify:track:t");
+        contextTrack.message(3, metadataEntry("artist_name", "Singer"));
+        contextTrack.message(3, metadataEntry("album_title", "Record"));
+        Wire.Writer providedTrack = new Wire.Writer();
+        providedTrack.message(1, contextTrack);
+        Wire.Writer state = new Wire.Writer();
+        state.message(7, providedTrack);
+        state.message(22, metadataEntry("context_owner", "someone"));
+        state.message(22, metadataEntry("context_description", "Mix"));
+
+        Esperanto.PlayerState parsed = Esperanto.parseState(state.toByteArray());
+
+        assertEquals("Singer", parsed.artistName);
+        assertEquals("Record", parsed.albumName);
+        assertEquals("Mix", parsed.contextName);
+    }
+
+    @Test
     public void parseStateReadsTheTitleTheLengthAndWhereTheItemIs() throws IOException {
         Wire.Writer contextTrack = new Wire.Writer();
         contextTrack.string(1, "spotify:episode:x");

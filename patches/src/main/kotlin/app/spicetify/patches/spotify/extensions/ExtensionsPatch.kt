@@ -58,7 +58,7 @@ private const val LIBRARY_HEADER = "spotify/your_library/esperanto/proto/YourLib
 internal val esperantoFieldNumbers = mapOf(
     "Lcom/spotify/player/esperanto/proto/EsContextPlayerState\$ContextPlayerState;" to mapOf(
         "TIMESTAMP" to 1, "CONTEXT_URI" to 2, "TRACK" to 7, "PLAYBACK_SPEED" to 10, "POSITION_AS_OF_TIMESTAMP" to 11,
-        "DURATION" to 12, "IS_PAUSED" to 14,
+        "DURATION" to 12, "IS_PAUSED" to 14, "CONTEXT_METADATA" to 22,
     ),
     "Lcom/spotify/player/esperanto/proto/EsOptional\$OptionalDouble;" to mapOf("VALUE" to 1),
     "Lcom/spotify/player/esperanto/proto/EsProvidedTrack\$ProvidedTrack;" to mapOf("CONTEXT_TRACK" to 1),
