@@ -59,6 +59,10 @@ public final class Extensions {
         add(SessionStats::new);
         add(StarRatings::new);
         add(Writeify::new);
+        add(ListPlaylistsWithSong::new);
+        add(PlaylistIntersection::new);
+        add(FindDuplicateTracks::new);
+        add(AllOfArtist::new);
 
         try {
             TrashBin.register();
