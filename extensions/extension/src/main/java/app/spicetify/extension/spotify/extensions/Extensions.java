@@ -67,6 +67,7 @@ public final class Extensions {
         add(ContextSwitcher::new);
         add(LuckyLp::new);
         add(Autoplay::new);
+        add(WeightedPlaylists::new);
 
         try {
             TrashBin.register();
