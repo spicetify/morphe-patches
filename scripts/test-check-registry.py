@@ -108,7 +108,8 @@ class ManifestTest(unittest.TestCase):
                      "1.2.3.4", "127.1", "0x7f.0x1", "[::1]", "example.com\n", 5,
                      "localhost", "a.localhost", "printer.local", "*.printer.local", "x.internal", "router.lan",
                      "home.arpa", "a.home.arpa", "spotify.com", "api.spotify.com", "*.spotify.com", "x.spotify.net",
-                     "spoti.fi", "spotify.link", "a.spotify.app.link", "i.scdn.co", "a.spotifycdn.com"):
+                     "spoti.fi", "spotify.link", "a.spotify.app.link", "spotify-alternate.app.link", "spotify.test-app.link",
+                     "a.spotify-alternate.test-app.link", "i.scdn.co", "a.spotifycdn.com"):
             self.refused("host", hosts=[host])
         self.refused("hosts", hosts=[f"h{number}.example.com" for number in range(9)])
 

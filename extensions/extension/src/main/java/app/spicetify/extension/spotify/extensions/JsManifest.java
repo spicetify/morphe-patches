@@ -39,9 +39,10 @@ public final class JsManifest {
     static final int MAX_REGISTRY_BYTES = 256 * 1024;
     private static final int MAX_ENTRIES = 500;
 
-    /** Local names, then Spotify's own domains. Each also covers its subdomains. */
+    /** Local names, then Spotify's own domains and the links its app opens. Each also covers its subdomains. */
     private static final List<String> BANNED_HOSTS = Arrays.asList("localhost", "local", "internal", "lan",
-            "home.arpa", "spotify.com", "spotify.net", "spoti.fi", "spotify.link", "spotify.app.link", "scdn.co",
+            "home.arpa", "spotify.com", "spotify.net", "spoti.fi", "spotify.link", "spotify.app.link",
+            "spotify-alternate.app.link", "spotify.test-app.link", "spotify-alternate.test-app.link", "scdn.co",
             "spotifycdn.com");
     /** Two labels or more; the last starts with a letter, as every TLD does and no form of IP address does. */
     private static final Pattern NAME = Pattern.compile(
