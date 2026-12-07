@@ -55,6 +55,11 @@ final class Esperanto {
         /** 1 at normal speed, more for a sped-up episode. */
         double playbackSpeed;
         boolean paused;
+        /** The album's uri, or null when the core gives none. */
+        String albumUri;
+        boolean explicit;
+        /** In Liked Songs, as the app reads it from the track. */
+        boolean liked;
 
         /** Where the item is at {@code now}, on {@link System#currentTimeMillis}' clock, as Spotify works it out. */
         long positionAt(long now) {
@@ -161,6 +166,9 @@ final class Esperanto {
             }
         }
         state.title = metadata.get("title");
+        state.albumUri = metadata.get("album_uri");
+        state.explicit = "true".equals(metadata.get("is_explicit"));
+        state.liked = "true".equals(metadata.get("collection.in_collection"));
         state.advertisement = "true".equals(metadata.get("is_advertisement"));
         state.episode = isEpisodeUri(state.trackUri);
     }
@@ -701,6 +709,40 @@ final class Esperanto {
             }
         }
         return uris;
+    }
+
+    /** An album's label and copyright lines from {@code GetEntity}: {@code Album{5 label, 13 copyright{2 text}}}. */
+    static List<String> parseAlbumCredits(byte[] getEntityResponse) throws IOException {
+        List<String> credits = new ArrayList<>();
+        Wire.Reader response = new Wire.Reader(getEntityResponse);
+        while (response.next()) {
+            if (response.field() != 1) {
+                response.skip();
+                continue;
+            }
+            Wire.Reader item = response.message();
+            while (item.next()) {
+                if (item.field() != 3) { // oneof case 3: the album
+                    item.skip();
+                    continue;
+                }
+                Wire.Reader album = item.message();
+                while (album.next()) {
+                    if (album.field() == 5) {
+                        credits.add(album.string());
+                    } else if (album.field() == 13) {
+                        Wire.Reader copyright = album.message();
+                        while (copyright.next()) {
+                            if (copyright.field() == 2) credits.add(copyright.string());
+                            else copyright.skip();
+                        }
+                    } else {
+                        album.skip();
+                    }
+                }
+            }
+        }
+        return credits;
     }
 
     private static void readMetadataItem(Wire.Reader item, List<String> uris) throws IOException {

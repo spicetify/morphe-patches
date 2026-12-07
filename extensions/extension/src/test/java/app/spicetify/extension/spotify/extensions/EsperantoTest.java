@@ -31,6 +31,42 @@ public class EsperantoTest {
     }
 
     @Test
+    public void parseStateReadsTheAlbumAndWhetherTheTrackIsExplicitAndLiked() throws IOException {
+        Wire.Writer track = new Wire.Writer();
+        track.string(1, "spotify:track:x");
+        track.message(3, metadataEntry("album_uri", "spotify:album:a"));
+        track.message(3, metadataEntry("is_explicit", "true"));
+        track.message(3, metadataEntry("collection.in_collection", "true"));
+
+        Esperanto.PlayerState parsed = Esperanto.parseState(state(track));
+
+        assertEquals("spotify:album:a", parsed.albumUri);
+        assertTrue(parsed.explicit);
+        assertTrue(parsed.liked);
+        Esperanto.PlayerState plain = Esperanto.parseState(contextPlayerState("spotify:track:x"));
+        assertFalse("a key the core leaves out reads as false, as the app reads it", plain.explicit || plain.liked);
+    }
+
+    @Test
+    public void parseAlbumCreditsReadsTheLabelAndEveryCopyrightLine() throws IOException {
+        Wire.Writer copyright = new Wire.Writer();
+        copyright.varint(1, 1);
+        copyright.string(2, "(C) Someone");
+        Wire.Writer album = new Wire.Writer();
+        album.string(2, "The album");
+        album.string(5, "The label");
+        album.message(13, copyright);
+        album.message(13, copyright);
+        Wire.Writer item = new Wire.Writer();
+        item.message(3, album);
+        Wire.Writer response = new Wire.Writer();
+        response.message(1, item);
+
+        assertEquals(Arrays.asList("The label", "(C) Someone", "(C) Someone"),
+                Esperanto.parseAlbumCredits(response.toByteArray()));
+    }
+
+    @Test
     public void parseStateReadsAnAdvertisement() throws IOException {
         Wire.Writer contextTrack = new Wire.Writer();
         contextTrack.string(1, "spotify:ad:x");
