@@ -3,10 +3,8 @@ package app.spicetify.extension.spotify.extensions;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -291,17 +289,7 @@ final class LibraryRead {
 
     /** A row's tap that plays: sends {@code request}, a PlayRequest, and says why if Spotify won't. */
     static void play(Context context, String id, byte[] request) {
-        PlayerBridge.post(() -> PlayerBridge.call(Esperanto.CONTEXT_PLAYER, "Play", request, RandomSong.step(
-                body -> checkPlayed(Esperanto.parseResult(body)),
-                (reason, e) -> {
-                    Log.w("Spicetify", "Couldn't play a row: " + reason, e);
-                    RandomSong.tell(context, id, "Couldn't play it: " + reason);
-                })));
-    }
-
-    /** Opens {@code uri} in Spotify itself. */
-    static void open(Context context, String uri) {
-        context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(context.getPackageName()));
+        PlayerCommand.send(context, id, "Play", request, "Couldn't play it", () -> {});
     }
 
     /** The results sheet, which every library tool shares. */
