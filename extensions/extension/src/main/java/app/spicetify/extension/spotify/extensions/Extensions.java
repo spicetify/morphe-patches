@@ -68,8 +68,11 @@ public final class Extensions {
         add(LuckyLp::new);
         add(Autoplay::new);
         add(WeightedPlaylists::new);
+        add(Bookmark::new);
         add(LoopyLoop::new);
         add(SkipSongPart::new);
+        add(PlayNext::new);
+        add(QueueTime::new);
 
         try {
             TrashBin.register();

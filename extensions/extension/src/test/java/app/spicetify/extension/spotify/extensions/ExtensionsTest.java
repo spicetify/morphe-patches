@@ -88,7 +88,7 @@ public class ExtensionsTest {
         assertEquals(Extensions.TRASH_BIN, Extensions.port("spicetify/cli/Extensions/trashbin.js"));
         assertEquals(Extensions.TRASH_BIN, Extensions.port("Spicetify/CLI/extensions/TRASHBIN.js"));
         assertNull(Extensions.port("someone/cli/Extensions/trashbin.js"));
-        assertNull(Extensions.port("spicetify/cli/Extensions/bookmark.js"));
+        assertNull(Extensions.port("spicetify/cli/Extensions/keyboardShortcut.js"));
         // The Marketplace reads the manifest of a repository that holds a port, in any case.
         assertTrue(Extensions.hostsPort("Spicetify/CLI"));
         assertFalse(Extensions.hostsPort("spicetify/cl"));

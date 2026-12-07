@@ -12,8 +12,6 @@ import android.widget.LinearLayout;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest.FakeRequest;
 import app.spicetify.extension.spotify.extensions.PlayerBridgeTest.FakeRouter;
 import app.spicetify.extension.spotify.settings.SpotifyStyle;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -246,95 +244,5 @@ public class SeeksTest {
             String... noSeeking) {
         return PlayerStates.of(uri).position(position).speed(speed).advertisement(advertisement).paused(paused)
                 .noSeeking(noSeeking).bytes();
-    }
-
-    /** A {@code ContextPlayerState} of a 3 minute song, playing as of now. */
-    static final class PlayerStates {
-        private final String uri;
-        private long position;
-        private double speed;
-        private boolean advertisement;
-        private boolean paused;
-        private final Wire.Writer restrictions = new Wire.Writer();
-        private String playback = "playback-1";
-        private String context;
-
-        private PlayerStates(String uri) {
-            this.uri = uri;
-        }
-
-        static PlayerStates of(String uri) {
-            return new PlayerStates(uri);
-        }
-
-        PlayerStates position(long millis) {
-            position = millis;
-            return this;
-        }
-
-        PlayerStates speed(double times) {
-            speed = times;
-            return this;
-        }
-
-        PlayerStates advertisement(boolean ad) {
-            advertisement = ad;
-            return this;
-        }
-
-        PlayerStates paused(boolean stopped) {
-            paused = stopped;
-            return this;
-        }
-
-        PlayerStates playback(String id) {
-            playback = id;
-            return this;
-        }
-
-        PlayerStates context(String uri) {
-            context = uri;
-            return this;
-        }
-
-        PlayerStates noSeeking(String... reasons) {
-            for (String reason : reasons) restrictions.string(3, reason);
-            return this;
-        }
-
-        PlayerStates noPlayNext(String reason) {
-            restrictions.string(27, reason);
-            return this;
-        }
-
-        byte[] bytes() {
-            Wire.Writer track = new Wire.Writer();
-            track.string(1, uri);
-            track.string(2, "uid");
-            if (advertisement) {
-                Wire.Writer entry = new Wire.Writer();
-                entry.string(1, "is_advertisement");
-                entry.string(2, "true");
-                track.message(3, entry);
-            }
-            Wire.Writer provided = new Wire.Writer();
-            provided.message(1, track);
-            Wire.Writer state = new Wire.Writer();
-            state.varint(1, System.currentTimeMillis());
-            if (context != null) state.string(2, context);
-            state.message(7, provided);
-            state.string(8, playback);
-            byte[] rate = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN).put((byte) 0x09).putDouble(speed).array();
-            state.bytes(10, rate);
-            Wire.Writer at = new Wire.Writer();
-            at.varint(1, position);
-            state.message(11, at);
-            Wire.Writer duration = new Wire.Writer();
-            duration.varint(1, 180_000);
-            state.message(12, duration);
-            state.bool(14, paused);
-            state.message(18, restrictions);
-            return state.toByteArray();
-        }
     }
 }
