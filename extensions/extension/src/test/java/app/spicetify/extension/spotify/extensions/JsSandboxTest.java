@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -281,8 +282,7 @@ public class JsSandboxTest {
         while (big.length() < (1 << 20) - 2) big.append('a');
         String message = big.append("\"}").toString();
 
-        for (int i = 0; i <= JsSandbox.MAX_IN_A_SECOND / message.length(); i++) host().message("ext", message);
-        idle();
+        for (int i = 0; i <= JsSandbox.MAX_IN_A_SECOND / message.length(); i++) send("ext", message);
 
         assertEquals("Stopped: it sent too much at once", status("ext"));
         assertTrue(ran("stop(\"ext\")"));
@@ -304,6 +304,59 @@ public class JsSandboxTest {
         }
 
         assertEquals("Stopped: it asked for too much at once", status("ext"));
+    }
+
+    @Test
+    public void aWorkerAheadOfTheJsThreadIsStoppedBeforeItsBacklogIsRead() {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+        String message = "{\"call\":1,\"method\":\"storage.set\",\"args\":[\"k\",\"" + "a".repeat(1_000_000) + "\"]}";
+        for (int i = 0; i < 12; i++) send("ext", message);
+        assertTrue("what's read no longer counts", status("ext").startsWith("On"));
+        run.clear();
+
+        for (int i = 0; i < 4; i++) host().message("ext", message); // nothing reads them in between
+        host().message("ext", message);
+        idle();
+
+        assertEquals("Stopped: it sent too much at once", status("ext"));
+        assertTrue(ran("stop(\"ext\")"));
+        assertFalse("none of the backlog was worked through", ran("deliver(\"ext\""));
+    }
+
+    @Test
+    public void answersPilingUpForTheMainThreadStopTheirWorker() throws Exception {
+        launch("ext");
+        send("ext", "{\"ready\":true}");
+        send("ext", new JSONObject().put("call", 1).put("method", "storage.set")
+                .put("args", new JSONArray().put("k").put("a".repeat(1_000_000))).toString());
+
+        // The fake JS thread is the main one, so no answer leaves until every call is read. A second's rate
+        // allows 32 of them.
+        for (int i = 2; i < 22; i++) {
+            host().message("ext", "{\"call\":" + i + ",\"method\":\"storage.get\",\"args\":[\"k\"]}");
+        }
+        idle();
+
+        assertEquals("Stopped: it asked for too much at once", status("ext"));
+    }
+
+    @Test
+    public void aRefusedStartStillChecksTheRegistry() {
+        Consumer<Context> checker = JsSandbox.checker;
+        List<Context> checked = new ArrayList<>();
+        JsSandbox.checker = checked::add;
+        try {
+            Extensions.preferences(context).edit().putInt(JsSandbox.CRASHES, JsSandbox.MAX_CRASHES).commit();
+
+            JsSandbox.start(context, "ext", true);
+            idle(Duration.ofMillis(JsSandbox.START_AFTER_CORE_MILLIS));
+
+            assertNull(JsSandbox.webView());
+            assertEquals(1, checked.size());
+        } finally {
+            JsSandbox.checker = checker;
+        }
     }
 
     @Test

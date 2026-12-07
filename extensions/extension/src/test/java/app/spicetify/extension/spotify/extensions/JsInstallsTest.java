@@ -343,6 +343,23 @@ public class JsInstallsTest {
     }
 
     @Test
+    public void storageHoldsTenThousandKeys() throws Exception {
+        JsInstalls.Installed installed = install();
+        JsInstalls installs = JsInstalls.of(context);
+        for (int i = 0; i < 10_000; i++) installs.store(installed, "k" + i, 1);
+
+        try {
+            installs.store(installed, "one more", 1);
+            fail("over 10,000 keys");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("10,000 keys"));
+        }
+        installs.store(installed, "k0", 2); // replacing adds none
+        installs.store(installed, "k1", null);
+        installs.store(installed, "one more", 1);
+    }
+
+    @Test
     public void settingsKeepSavedValuesOverDefaults() throws Exception {
         publish(source, manifest("1.0.0").put("settings", new JSONArray()
                 .put(new JSONObject().put("id", "shortest").put("type", "text").put("title", "S").put("default", "60"))

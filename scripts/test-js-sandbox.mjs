@@ -72,6 +72,18 @@ test("eight calls are in flight and the rest wait their turn", async () => {
   assert.equal(await calls[0], null);
 });
 
+test("big calls take turns, so what's on its way stays under the cap Java stops a worker at", async () => {
+  const w = worker();
+  const value = "x".repeat(900_000);
+  const calls = Array.from({ length: 5 }, (_, i) => w.spicetify.storage.set(`k${i}`, value));
+  assert.equal(w.sent("call").length, 3, "3 MiB at most");
+  w.receive({ reply: w.sent("call")[0].call, ok: null });
+  assert.equal(w.sent("call").length, 4);
+  w.receive({ reply: w.sent("call")[1].call, ok: null });
+  assert.equal(w.sent("call").length, 5);
+  await calls[0];
+});
+
 test("a call over 1 MiB rejects and takes no slot", async () => {
   const w = worker();
   const big = Array.from({ length: 8 }, () => w.spicetify.storage.set("k", "x".repeat(MiB)));

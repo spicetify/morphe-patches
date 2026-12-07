@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -46,7 +47,7 @@ import org.json.JSONTokener;
  * Its state lives on the "Spicetify JS" thread; only the WebView is touched on the main thread. A probe
  * worker checks the sandbox before the first extension starts. A watchdog stops a worker that stops
  * answering, a lost renderer restarts the sandbox once, and a crash counter keeps a script that takes
- * Spotify down from doing it on every start.
+ * Spotify down while it starts from doing it on every start.
  */
 @TargetApi(26)
 final class JsSandbox {
@@ -62,6 +63,10 @@ final class JsSandbox {
     // Characters a second a worker may send and be sent: far over any real use, far under what fills memory.
     static final int MAX_IN_A_SECOND = 16 << 20;
     static final int MAX_OUT_A_SECOND = 32 << 20;
+    // And characters queued for the other thread, which a rate alone lets pile up until memory runs out. The
+    // prelude keeps its calls under 3 MiB, and one answer to fetch can be 8 MiB once spelled out as JSON.
+    private static final int MAX_IN_QUEUED = 4 << 20;
+    private static final int MAX_OUT_QUEUED = 16 << 20;
 
     /** The thread a new sandbox runs on, and how JavaScript reaches the page; tests replace them. */
     static Supplier<Handler> threads = JsSandbox::thread;
@@ -86,10 +91,11 @@ final class JsSandbox {
         final Budget sent = new Budget();
     }
 
-    /** The characters counted in the current second. */
+    /** The characters counted in the current second, and those still queued for the other thread. */
     private static final class Budget {
         private long since;
         private long chars;
+        final AtomicInteger queued = new AtomicInteger();
 
         synchronized boolean take(int length, long max) {
             long now = SystemClock.uptimeMillis();
@@ -287,13 +293,14 @@ final class JsSandbox {
 
     /** Makes the WebView, counted first in case it, or a script, takes Spotify down. */
     private void create(List<String> ids) {
+        // Even when refused: an extension that keeps taking Spotify down must still go when the registry drops it.
+        if (installs.checkDue()) checker.accept(context);
         int crashes = Extensions.preferences(context).getInt(CRASHES, 0);
         if (crashes >= MAX_CRASHES) {
             tell(ids, "Not started: Spotify closed 3 times while extensions started. Switch it off and on to try again.");
             return;
         }
         crashes(crashes + 1);
-        if (installs.checkDue()) checker.accept(context);
         hasView = true;
         began = SystemClock.uptimeMillis();
         int mine = ++generation;
@@ -365,15 +372,20 @@ final class JsSandbox {
         public void message(String key, String json) {
             if (key == null || json == null) return;
             // Counted before it's queued, so a flood of big messages can't pile up on the JS thread.
-            if (!sandbox.incoming.computeIfAbsent(key, ignored -> new Budget()).take(json.length(), MAX_IN_A_SECOND)) {
-                sandbox.thread.post(sandbox.guarded(() -> {
+            Budget budget = sandbox.incoming.computeIfAbsent(key, ignored -> new Budget());
+            int length = json.length();
+            if (!budget.take(length, MAX_IN_A_SECOND) || budget.queued.get() + length > MAX_IN_QUEUED) {
+                // At the front, so what's queued isn't worked through first.
+                sandbox.thread.postAtFrontOfQueue(sandbox.guarded(() -> {
                     if (generation == sandbox.generation && sandbox.workers.containsKey(key)) {
                         sandbox.halt(key, "Stopped: it sent too much at once");
                     }
                 }));
                 return;
             }
+            budget.queued.addAndGet(length);
             sandbox.thread.post(sandbox.guarded(() -> {
+                budget.queued.addAndGet(-length);
                 if (generation == sandbox.generation) sandbox.message(key, json);
             }));
         }
@@ -587,10 +599,13 @@ final class JsSandbox {
         Worker worker = workers.get(id);
         if (worker == null) return;
         // A script can ask for a big stored value over and over, faster than the main thread hands it on.
-        if (!worker.sent.take(script.length(), MAX_OUT_A_SECOND)) {
+        int length = script.length();
+        if (!worker.sent.take(length, MAX_OUT_A_SECOND) || worker.sent.queued.get() > MAX_OUT_QUEUED) {
             halt(id, "Stopped: it asked for too much at once");
             return;
         }
+        worker.sent.queued.addAndGet(length);
+        main.post(() -> worker.sent.queued.addAndGet(-length));
         evaluate(script);
     }
 

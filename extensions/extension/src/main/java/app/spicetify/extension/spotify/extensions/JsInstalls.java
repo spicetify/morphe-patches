@@ -44,6 +44,8 @@ public final class JsInstalls {
             "https://raw.githubusercontent.com/spicetify/morphe-patches/refs/heads/main/registry/extensions.json";
     private static final String MANIFEST = "spicetify-android.json";
     private static final int MAX_STORAGE_BYTES = 5 * 1024 * 1024;
+    /** Each key costs memory of its own, so a million tiny ones would fit in the bytes and end Spotify. */
+    private static final int MAX_KEYS = 10_000;
     private static final long CHECK_EVERY_MILLIS = TimeUnit.HOURS.toMillis(6);
 
     /** Replaceable by tests and the development app's checks. */
@@ -405,6 +407,7 @@ public final class JsInstalls {
             store.values.remove(key);
             store.size -= removed;
         } else {
+            if (old == null && store.values.size() >= MAX_KEYS) throw new IOException("Its storage is full (10,000 keys)");
             String text = text(value);
             long added = bytes(key, text);
             if (store.size - removed + added > MAX_STORAGE_BYTES) throw new IOException("Its storage is full (5 MiB)");

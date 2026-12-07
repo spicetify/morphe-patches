@@ -83,12 +83,15 @@ final class JsScripts {
               const pending = new Map();
               const waiting = [];
               let calls = 0;
+              let sending = 0;
 
               const report = (error) => send({ error: String((error && error.message) || error).slice(0, 200) });
 
+              // Java stops a worker with over 4 MiB of messages waiting, so big calls take turns.
               const pump = () => {
-                while (pending.size < 8 && waiting.length) {
+                while (pending.size < 8 && waiting.length && (!sending || sending + waiting[0].message.length <= 3145728)) {
                   const call = waiting.shift();
+                  sending += call.message.length;
                   pending.set(call.number, call);
                   post(call.message);
                 }
@@ -126,6 +129,7 @@ final class JsScripts {
                   const call = pending.get(message.reply);
                   if (!call) return;
                   pending.delete(message.reply);
+                  sending -= call.message.length;
                   if (message.error !== undefined) call.reject(new Error(message.error));
                   else call.resolve(message.ok);
                   pump();

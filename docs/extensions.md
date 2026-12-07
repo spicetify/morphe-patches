@@ -205,7 +205,8 @@ owner)", under the title. Menu rows carry the same, so a rename can't hide who w
 
 Limits: 200 sheet rows, 60 characters of sheet title, 500 of message, 100 per row title, 200 per
 row description. 200 characters for `toast` and `status`, 10,000 for `copy`. 10,000 tracks per
-`playOrder`. 5 MiB of storage per extension, keys up to 100 characters. One toast per 3 seconds.
+`playOrder`. 5 MiB of storage per extension in up to 10,000 keys, each up to 100 characters. One
+toast per 3 seconds.
 
 ### Rules the app enforces
 
@@ -221,8 +222,9 @@ row description. 200 characters for `toast` and `status`, 10,000 for `copy`. 10,
   usernames and search terms out.
 - **Staying responsive.** The app pings every 30 seconds. An extension that misses two answers in a
   row, 10 seconds each, is stopped until it's switched off and on, so never loop without yielding.
-  A worker that sends over 1,000 messages in a second is stopped too, and a call whose arguments
-  take over 1 MiB as JSON is refused: its promise rejects.
+  A worker that sends over 1,000 messages in a second is stopped too, as is one that gets over
+  4 MiB of messages ahead of the app, or lets 16 MiB of answers wait. A call whose arguments take
+  over 1 MiB as JSON is refused: its promise rejects.
 
 ### Fetch
 
