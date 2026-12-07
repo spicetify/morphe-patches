@@ -45,9 +45,10 @@ public class JsFetchTest {
         CookieHandler.setDefault(null);
         JsFetch.opener = url -> {
             Fake answer = answers.get(url.toString());
-            if (answer == null) throw new IOException("unexpected " + url);
-            Fake connection = answer.on(url);
+            // Recorded even without an answer, so "nothing was opened" means no request was tried.
+            Fake connection = answer == null ? new Fake(url) : answer.on(url);
             opened.add(connection);
+            if (answer == null) throw new IOException("unexpected " + url);
             return connection;
         };
     }
