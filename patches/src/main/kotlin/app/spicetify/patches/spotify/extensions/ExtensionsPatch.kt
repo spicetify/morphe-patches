@@ -194,7 +194,8 @@ val extensionsPatch = bytecodePatch(
         "copy, Image opener, Display full Album date, What's That Genre?, WhoAdded, Find Duplicates, Auto Skip, " +
         "Skip by duration, Skip after timestamp, AI Band Blocker, Basify, SkipStats, Session Stats, Star " +
         "Ratings, Writeify, Playlists with this song, Playlist intersection, Find duplicate tracks, All of " +
-        "Artist, Play without Context, Context Switcher, LuckyLP, Autoplay and Weighted Playlists.",
+        "Artist, Play without Context, Context Switcher, LuckyLP, Autoplay, Weighted Playlists, Bookmark, " +
+        "Loopy Loop, Skip song part, Play Next and Queue Time.",
     default = true,
 ) {
     compatibleWith(spotifyCompatibility)
