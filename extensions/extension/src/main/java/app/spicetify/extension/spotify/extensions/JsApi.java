@@ -74,6 +74,9 @@ final class JsApi {
         final JsManifest.Grant grant;
         final TrashBin.Guard guard = new TrashBin.Guard();
         final ArrayDeque<Long> fetches = new ArrayDeque<>();
+        /** Requests waiting for the one that's running. */
+        final ArrayDeque<Runnable> requests = new ArrayDeque<>();
+        boolean fetching;
         final EnumSet<Use> uses = EnumSet.noneOf(Use.class);
         long tapUntil;
         long toastAfter;
@@ -685,9 +688,9 @@ final class JsApi {
         while (!session.fetches.isEmpty() && now - session.fetches.peekFirst() >= 60_000) session.fetches.pollFirst();
         if (session.fetches.size() >= FETCHES_A_MINUTE) throw new Refused("60 requests a minute is the most");
         session.fetches.addLast(now);
-        JsFetch.POOL.execute(() -> {
-            if (reply.done || session.stopped) return;
+        session.requests.add(() -> {
             try {
+                if (reply.done || session.stopped) return;
                 JsFetch.Response response = JsFetch.get(url, session.grant.hosts);
                 thread.post(() -> {
                     try {
@@ -702,8 +705,21 @@ final class JsApi {
                 // Its words can name the phone's own address, so they stay here.
                 Log.w("Spicetify", session.id + " couldn't fetch from " + host, e);
                 thread.post(() -> reply.error("Couldn't reach " + host + " (" + e.getClass().getSimpleName() + ")"));
+            } finally {
+                thread.post(() -> {
+                    session.fetching = false;
+                    fetchNext(session);
+                });
             }
         });
+        fetchNext(session);
+    }
+
+    /** One request at a time for each extension, so none can take both of the fetch threads. */
+    private static void fetchNext(Session session) {
+        if (session.fetching || session.requests.isEmpty()) return;
+        session.fetching = true;
+        JsFetch.POOL.execute(session.requests.removeFirst());
     }
 
     // ---- Checking what's asked ----

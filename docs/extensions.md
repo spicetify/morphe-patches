@@ -237,7 +237,7 @@ toast per 3 seconds.
   each hop.
 - No authorization header, no cookies, and a fixed User-Agent.
 - 4 MiB per answer, 15 s to connect and to read, 60 s in all.
-- 2 requests at a time across all extensions, and 60 a minute for each.
+- One request at a time for each extension, 2 across all of them, and 60 a minute for each.
 - Any HTTP status resolves. Network errors, caps and refusals reject.
 
 ### Not in v1

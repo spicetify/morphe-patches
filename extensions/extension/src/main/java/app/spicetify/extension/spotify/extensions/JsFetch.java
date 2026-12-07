@@ -37,7 +37,7 @@ final class JsFetch {
     static Opener opener = url -> (HttpURLConnection) url.openConnection();
     /** Finds a name's addresses; tests replace it. */
     static Resolver resolver = InetAddress::getAllByName;
-    /** Two requests at a time across all extensions; the rest wait their turn. */
+    /** Two requests at a time across all extensions, one for each ({@link JsApi}); the rest wait their turn. */
     static final ThreadPoolExecutor POOL = pool();
 
     interface Opener {

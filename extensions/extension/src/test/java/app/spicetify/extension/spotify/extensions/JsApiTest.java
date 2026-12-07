@@ -583,6 +583,38 @@ public class JsApiTest {
         ok("fetch", "https://example.com/x");
     }
 
+    @Test
+    public void oneExtensionsSlowRequestsLeaveTheOtherFetchThreadFree() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        JsFetch.opener = url -> {
+            try {
+                // Longer than reply() waits, so only a free thread can answer the quick one.
+                if (url.getPath().startsWith("/slow")) release.await(2 * CEILING_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return answering(url, url.getPath());
+        };
+        start("", "example.com");
+        api.start(JsInstalls.of(context).install(JsInstalls.download(JsInstallsTest.entry("two", "a/two"))));
+        int first = call("fetch", "https://example.com/slow1");
+        int second = call("fetch", "https://example.com/slow2");
+
+        int other = ++calls;
+        api.call("two", new JSONObject().put("call", other).put("method", "fetch")
+                .put("args", new JSONArray().put("https://example.com/quick")));
+        try {
+            assertEquals("/quick", ((JSONObject) reply(other).get("ok")).getString("text"));
+            assertEquals("while both of its own still wait", 1, replies.size());
+        } finally {
+            release.countDown();
+            api.stop("two");
+        }
+
+        assertEquals("/slow1", ((JSONObject) reply(first).get("ok")).getString("text"));
+        assertEquals("/slow2", ((JSONObject) reply(second).get("ok")).getString("text"));
+    }
+
     // ---- Slots and sessions ----
 
     @Test
