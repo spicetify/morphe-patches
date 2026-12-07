@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -161,12 +162,17 @@ public final class SandboxChecks {
         say("Revocation against a test registry: running");
         start("check-revoke", "spicetify.ui.status('running');");
         await("check-revoke", 30, "running"::equals);
+        // The test registry keeps every other extension, so only the check's own is revoked.
+        JSONArray entries = new JSONArray();
+        for (JsInstalls.Installed other : JsInstalls.of(context).installed()) {
+            if (!"check-revoke".equals(other.source.id)) entries.put(other.source.toJson());
+        }
+        byte[] registry = new JSONObject().put("version", 1).put("extensions", entries).toString()
+                .getBytes(StandardCharsets.UTF_8);
         JsInstalls.Fetcher fetcher = JsInstalls.fetcher;
         JsInstalls.registryUrl = "https://checks.invalid/registry.json";
         JsInstalls.fetcher = (url, max) -> {
-            if (url.equals(JsInstalls.registryUrl)) {
-                return "{\"version\":1,\"extensions\":[]}".getBytes(StandardCharsets.UTF_8);
-            }
+            if (url.equals(JsInstalls.registryUrl)) return registry;
             throw new FileNotFoundException(url);
         };
         try {
@@ -174,6 +180,7 @@ public final class SandboxChecks {
         } finally {
             JsInstalls.fetcher = fetcher;
             JsInstalls.registryUrl = JsInstalls.REGISTRY_URL;
+            forgetRegistry(); // or the next check's install would be refused as unlisted
         }
         boolean gone = JsInstalls.of(context).get("check-revoke") == null
                 && !Extensions.isOn(context, JsApi.portId("check-revoke"));
