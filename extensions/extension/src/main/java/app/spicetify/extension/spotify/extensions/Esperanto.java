@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -68,6 +70,14 @@ final class Esperanto {
         String artistName;
         String albumName;
         String contextName;
+        /** This playback's id, which a seek names so it can't move a later one, or null. */
+        byte[] playbackId;
+        /** The player's reasons against seeking, playing next and showing the queue; empty when it allows it. */
+        final Set<String> noSeeking = new LinkedHashSet<>();
+        final Set<String> noPlayNext = new LinkedHashSet<>();
+        final Set<String> noQueueView = new LinkedHashSet<>();
+        /** The songs after this one, only as far as {@link #getState(int)} asked. */
+        final List<QueuedTrack> next = new ArrayList<>();
 
         /** Where the item is at {@code now}, on {@link System#currentTimeMillis}' clock, as Spotify works it out. */
         long positionAt(long now) {
@@ -75,11 +85,18 @@ final class Esperanto {
         }
     }
 
+    /** A song after the playing one: its uri, and its length in ms or 0 when the state gives none. */
+    static final class QueuedTrack {
+        String uri;
+        long duration;
+    }
+
     /**
-     * {@code ContextPlayerState{1 timestamp, 2 context_uri, 7 track: ProvidedTrack{1 context_track}, 10
-     * playback_speed: OptionalDouble, 11 position_as_of_timestamp: OptionalInt64, 12 duration:
-     * OptionalInt64, 13 is_playing, 14 is_paused, 22 context_metadata: map<string, string>, 24
-     * session_id}}; everything else is skipped.
+     * {@code ContextPlayerState{1 timestamp, 2 context_uri, 4 context_restrictions, 7 track:
+     * ProvidedTrack{1 context_track}, 8 playback_id, 10 playback_speed: OptionalDouble, 11
+     * position_as_of_timestamp: OptionalInt64, 12 duration: OptionalInt64, 13 is_playing, 14 is_paused,
+     * 18 restrictions, 21 next_tracks, 22 context_metadata: map<string, string>, 24 session_id}};
+     * everything else is skipped.
      */
     static PlayerState parseState(byte[] contextPlayerState) throws IOException {
         PlayerState state = new PlayerState();
@@ -93,8 +110,15 @@ final class Esperanto {
                 case 2:
                     state.contextUri = reader.string();
                     break;
+                case 4:
+                case 18:
+                    readRestrictions(reader.message(), state);
+                    break;
                 case 7:
                     readProvidedTrack(reader.message(), state);
+                    break;
+                case 8:
+                    state.playbackId = reader.bytes();
                     break;
                 case 10:
                     state.playbackSpeed = readOptionalDouble(reader.message());
@@ -111,6 +135,9 @@ final class Esperanto {
                 case 14:
                     state.paused = reader.varint() != 0;
                     break;
+                case 21:
+                    state.next.add(readQueuedTrack(reader.message()));
+                    break;
                 case 22:
                     readMetadataEntry(reader.message(), contextMetadata);
                     break;
@@ -123,6 +150,52 @@ final class Esperanto {
         }
         state.contextName = contextMetadata.get("context_description");
         return state;
+    }
+
+    /**
+     * {@code Restrictions}: each {@code disallow_*_reasons} is a list of strings, with none when it's allowed.
+     * The player's own restrictions and its context's both count, so either one refuses.
+     */
+    private static void readRestrictions(Wire.Reader restrictions, PlayerState state) throws IOException {
+        while (restrictions.next()) {
+            switch (restrictions.field()) {
+                case 3: // seeking
+                    state.noSeeking.add(restrictions.string());
+                    break;
+                case 15: // inserting_into_next_tracks
+                case 22: // add_to_queue
+                case 27: // play_as_next_in_queue
+                case 31: // add_to_queue_track
+                    state.noPlayNext.add(restrictions.string());
+                    break;
+                case 37: // viewing_queue
+                    state.noQueueView.add(restrictions.string());
+                    break;
+                default:
+                    restrictions.skip();
+            }
+        }
+    }
+
+    /** {@code ProvidedTrack{1 context_track}}, with the song's length under its metadata's {@code duration}. */
+    private static QueuedTrack readQueuedTrack(Wire.Reader providedTrack) throws IOException {
+        QueuedTrack queued = new QueuedTrack();
+        while (providedTrack.next()) {
+            if (providedTrack.field() != 1) {
+                providedTrack.skip();
+                continue;
+            }
+            Wire.Reader track = providedTrack.message();
+            Map<String, String> metadata = new TreeMap<>();
+            while (track.next()) {
+                if (track.field() == 1) queued.uri = track.string();
+                else if (track.field() == 3) readMetadataEntry(track.message(), metadata);
+                else track.skip();
+            }
+            String duration = metadata.get("duration");
+            if (duration != null && duration.matches("\\d{1,12}")) queued.duration = Long.parseLong(duration);
+        }
+        return queued;
     }
 
     /** {@code OptionalInt64{1 value}}; protobuf leaves out a value of 0. */
@@ -231,15 +304,49 @@ final class Esperanto {
 
     /**
      * {@code GetStateRequest{1 prev_tracks_cap{1 0}, 2 next_tracks_cap{1 0}}}, each cap an
-     * {@code OptionalInt64}. The extensions read only the current track, so a state leaves out the
+     * {@code OptionalInt64}. The stream reads only the current track, so a state leaves out the
      * tracks before and after it and stays small on a big playlist.
      */
     static byte[] getState() {
+        return getState(0);
+    }
+
+    /** As {@link #getState()}, with up to {@code next} of the songs after the current one. */
+    static byte[] getState(int next) {
         Wire.Writer none = new Wire.Writer();
         none.varint(1, 0);
+        Wire.Writer after = new Wire.Writer();
+        after.varint(1, next);
         Wire.Writer request = new Wire.Writer();
         request.message(1, none);
-        request.message(2, none);
+        request.message(2, after);
+        return request.toByteArray();
+    }
+
+    /**
+     * {@code SeekToRequest{1 options{4 only_for_playback_id}, 3 position}}: moves to {@code millis} from the
+     * start, only while {@code playbackId} is still the playing one. It never sets {@code
+     * override_restrictions}.
+     */
+    static byte[] seekTo(long millis, byte[] playbackId) {
+        Wire.Writer request = new Wire.Writer();
+        if (playbackId != null && playbackId.length > 0) {
+            Wire.Writer options = new Wire.Writer();
+            options.bytes(4, playbackId);
+            request.message(1, options);
+        }
+        request.varint(3, millis);
+        return request.toByteArray();
+    }
+
+    /** {@code PlayAsNextInQueueRequest{1 tracks*{1 uri}}}: {@code uris} go first in the queue. */
+    static byte[] playNext(List<String> uris) {
+        Wire.Writer request = new Wire.Writer();
+        for (String uri : uris) {
+            Wire.Writer track = new Wire.Writer();
+            track.string(1, uri);
+            request.message(1, track);
+        }
         return request.toByteArray();
     }
 

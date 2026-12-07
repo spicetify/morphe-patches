@@ -58,11 +58,20 @@ private const val LIBRARY_HEADER = "spotify/your_library/esperanto/proto/YourLib
 // UpdateContextRequest, which has no Java class.
 internal val esperantoFieldNumbers = mapOf(
     "Lcom/spotify/player/esperanto/proto/EsContextPlayerState\$ContextPlayerState;" to mapOf(
-        "TIMESTAMP" to 1, "CONTEXT_URI" to 2, "TRACK" to 7, "PLAYBACK_SPEED" to 10, "POSITION_AS_OF_TIMESTAMP" to 11,
-        "DURATION" to 12, "IS_PLAYING" to 13, "IS_PAUSED" to 14, "CONTEXT_METADATA" to 22, "SESSION_ID" to 24,
+        "TIMESTAMP" to 1, "CONTEXT_URI" to 2, "CONTEXT_RESTRICTIONS" to 4, "TRACK" to 7, "PLAYBACK_ID" to 8,
+        "PLAYBACK_SPEED" to 10, "POSITION_AS_OF_TIMESTAMP" to 11, "DURATION" to 12, "IS_PLAYING" to 13,
+        "IS_PAUSED" to 14, "RESTRICTIONS" to 18, "NEXT_TRACKS" to 21, "CONTEXT_METADATA" to 22, "SESSION_ID" to 24,
     ),
+    "Lcom/spotify/player/esperanto/proto/EsRestrictions\$Restrictions;" to mapOf(
+        "DISALLOW_SEEKING_REASONS" to 3, "DISALLOW_INSERTING_INTO_NEXT_TRACKS_REASONS" to 15,
+        "DISALLOW_ADD_TO_QUEUE_REASONS" to 22, "DISALLOW_PLAY_AS_NEXT_IN_QUEUE_REASONS" to 27,
+        "DISALLOW_ADD_TO_QUEUE_TRACK_REASONS" to 31, "DISALLOW_VIEWING_QUEUE_REASONS" to 37,
+    ),
+    "Lcom/spotify/player/esperanto/proto/EsSeekTo\$SeekToRequest;" to mapOf("OPTIONS" to 1, "POSITION" to 3),
+    "Lcom/spotify/player/esperanto/proto/EsPlayAsNextInQueueRequest\$PlayAsNextInQueueRequest;" to mapOf("TRACKS" to 1),
     "Lcom/spotify/player/esperanto/proto/EsResume\$ResumeRequest;" to mapOf("OPTIONS" to 1),
-    "Lcom/spotify/player/esperanto/proto/EsCommandOptions\$CommandOptions;" to mapOf("ONLY_FOR_LOCAL_DEVICE" to 2),
+    "Lcom/spotify/player/esperanto/proto/EsCommandOptions\$CommandOptions;" to
+        mapOf("ONLY_FOR_LOCAL_DEVICE" to 2, "ONLY_FOR_PLAYBACK_ID" to 4),
     "Lcom/spotify/player/esperanto/proto/EsOptional\$OptionalDouble;" to mapOf("VALUE" to 1),
     "Lcom/spotify/player/esperanto/proto/EsProvidedTrack\$ProvidedTrack;" to mapOf("CONTEXT_TRACK" to 1),
     "Lcom/spotify/player/esperanto/proto/EsContextTrack\$ContextTrack;" to mapOf("URI" to 1, "UID" to 2, "METADATA" to 3),
