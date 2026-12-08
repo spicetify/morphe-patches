@@ -25,8 +25,9 @@ Ljava/util/Map;, Lp/gnn;, I)Ljava/lang/Object;`.
 The patch inserts a hook at the start of `e5d1.a`. It reads the slot id and action string, and asks
 `AdSlots.suppress(slot, action)`. When that returns true, the method returns `x3d1.a` at once, which is the
 value Spotify already receives when the ad service has nothing. Requests with action `clear` or `clear_all` are never
-suppressed, nor are the play-limit slots (`active-play-limit`, `repeat-play`, `on-demand-cap-reached`), because
-their behavior without an answer is unknown. The **Block ad slot requests** switch in Spicetify settings is
+suppressed. Only the `app-open`, `preroll` and `marquee` slots are answered, because their callers were traced.
+An earlier build answered every slot, and on a phone Home then showed "Something went wrong", so all other slots
+now run normally. The **Block ad slot requests** switch in Spicetify settings is
 read on every request and needs no restart.
 
 Callers seen in the dex: `rt0.c` and `p4j0` check the result against `x3d1`, and `rt0.g` and `da2.c` ignore it, so

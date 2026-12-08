@@ -22,15 +22,17 @@ public class AdSlotsTest {
         assertTrue(AdSlots.suppress("preroll", "now"));
         assertTrue(AdSlots.suppress("app-open", "fetch"));
         assertTrue(AdSlots.suppress("marquee", "fetch"));
-        assertTrue(AdSlots.suppress("stream", "now"));
     }
 
     @Test public void letsSpotifyClearSlots() {
         assertFalse(AdSlots.suppress("preroll", "clear"));
-        assertFalse(AdSlots.suppress("stream", "clear_all"));
+        assertFalse(AdSlots.suppress("app-open", "clear_all"));
     }
 
-    @Test public void leavesPlaybackLimitSlotsAlone() {
+    @Test public void leavesEveryOtherSlotAlone() {
+        assertFalse(AdSlots.suppress("home-above-the-fold", "fetch"));
+        assertFalse(AdSlots.suppress("stream", "now"));
+        assertFalse(AdSlots.suppress("podcast-show-page", "fetch"));
         assertFalse(AdSlots.suppress("active-play-limit", "fetch"));
         assertFalse(AdSlots.suppress("repeat-play", "now"));
         assertFalse(AdSlots.suppress("on-demand-cap-reached", "fetch"));
