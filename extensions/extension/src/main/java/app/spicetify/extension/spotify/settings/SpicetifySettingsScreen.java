@@ -177,6 +177,7 @@ public final class SpicetifySettingsScreen extends ContextThemeWrapper {
         List<String> ads = new ArrayList<>();
         if (InstalledPatches.hideBrandAds()) ads.add("Home and Browse");
         if (InstalledPatches.hidePlayerAdCards()) ads.add("Now Playing");
+        if (InstalledPatches.blockAdSlots()) ads.add("Ad requests");
         any |= category(content, "encore_icon_ad_free_24", "Ads", ads, PAGE_ADS);
         List<String> home = new ArrayList<>();
         if (InstalledPatches.hidePremiumTab()) home.add("Premium tab");
@@ -223,6 +224,11 @@ public final class SpicetifySettingsScreen extends ContextThemeWrapper {
                         PatchSettings.setHidePlayerAdCardsEnabled(enabled);
                         refreshRestartBar();
                     });
+        }
+        if (InstalledPatches.blockAdSlots()) {
+            SpotifyStyle.toggleRow(content, "Block ad slot requests",
+                    "Stop Spotify from requesting ads for its ad slots, including audio. Experimental: it may not stop audio ads. Turn it off if playback misbehaves.",
+                    PatchSettings.blockAdSlotsEnabled(), (button, enabled) -> PatchSettings.setBlockAdSlotsEnabled(enabled));
         }
     }
 

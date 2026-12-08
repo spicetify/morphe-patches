@@ -1,0 +1,53 @@
+package app.spicetify.extension.spotify.ads;
+
+import app.spicetify.extension.spotify.settings.PatchSettings;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35, manifest = Config.NONE)
+public class AdSlotsTest {
+    @Before public void initialize() {
+        var app = RuntimeEnvironment.getApplication();
+        app.deleteSharedPreferences("spicetify_patch_settings");
+        PatchSettings.initialize(app);
+    }
+
+    @Test public void suppressesRequestsThatShowOrPrepareAnAd() {
+        assertTrue(AdSlots.suppress("preroll", "now"));
+        assertTrue(AdSlots.suppress("app-open", "fetch"));
+        assertTrue(AdSlots.suppress("marquee", "fetch"));
+        assertTrue(AdSlots.suppress("stream", "now"));
+    }
+
+    @Test public void letsSpotifyClearSlots() {
+        assertFalse(AdSlots.suppress("preroll", "clear"));
+        assertFalse(AdSlots.suppress("stream", "clear_all"));
+    }
+
+    @Test public void leavesPlaybackLimitSlotsAlone() {
+        assertFalse(AdSlots.suppress("active-play-limit", "fetch"));
+        assertFalse(AdSlots.suppress("repeat-play", "now"));
+        assertFalse(AdSlots.suppress("on-demand-cap-reached", "fetch"));
+    }
+
+    @Test public void runsSpotifyUnchangedForMissingValues() {
+        assertFalse(AdSlots.suppress(null, "fetch"));
+        assertFalse(AdSlots.suppress("", "fetch"));
+        assertFalse(AdSlots.suppress("preroll", null));
+        assertFalse(AdSlots.suppress("preroll", ""));
+    }
+
+    @Test public void followsTheSettingWithoutARestart() {
+        assertTrue(PatchSettings.blockAdSlotsEnabled());
+        PatchSettings.setBlockAdSlotsEnabled(false);
+        assertFalse(AdSlots.suppress("preroll", "fetch"));
+        PatchSettings.setBlockAdSlotsEnabled(true);
+        assertTrue(AdSlots.suppress("preroll", "fetch"));
+    }
+}
