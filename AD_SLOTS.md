@@ -76,3 +76,19 @@ switch on and then off. Report a crash with `adb logcat`.
 - It does not change product state, remove upgrade prompts, or hide ad UI. Use the other ad patches for those.
 - It will not work on any other Spotify version without finding the classes again.
 - Blocking ads violates Spotify's terms of service. Use it at your own risk.
+
+## Spotify 9.2.8.2982 (experimental)
+
+The patch also recognises 9.2.8.2982, with its own class names:
+
+| 9.2.4.2644 | 9.2.8.2982 | Role |
+| --- | --- | --- |
+| `Lp/e5d1;->a` | `Lp/zze1;->a` | the dispatcher the hook goes into |
+| `Lp/hx0;` | `Lp/jx0;` | the slot |
+| `Lp/v3d1;` | `Lp/rye1;` | the action |
+| `Lp/x3d1;` | `Lp/tye1;` | the "no ad" value |
+| `Lp/y3d1;` | `Lp/uye1;` | the type callers cast results to |
+| `Lp/kdr0;` | `Lp/pre1;` | the request job |
+
+`python3 -I scripts/verify_ad_slots.py DIR 9.2.8.2982` passed all 19 structural checks on the dex files from that
+build. As on 9.2.4.2644, nothing has been run on a device, and the effect on audio ads is unknown.

@@ -2,12 +2,15 @@ package app.spicetify.patches.spotify.ads
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+import app.morphe.patcher.patch.ApkFileType
+import app.morphe.patcher.patch.AppTarget
+import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.SupportedAbi
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.smali.ExternalLabel
 import app.spicetify.patches.spotify.settings.enableSetting
 import app.spicetify.patches.spotify.settings.settingsPatch
-import app.spicetify.patches.spotify.spotifyCompatibility
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -15,22 +18,52 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 /**
- * Every ad slot request in Spotify 9.2.4.2644 goes through one static method, `Lp/e5d1;->a`. Its callers pass a
- * slot (`Lp/hx0;`, an id such as "preroll" or "app-open") and an action (`Lp/v3d1;`: "now", "fetch" or "clear").
- * It builds a `Lp/kdr0;` job that sends the request to Spotify's native ad service, and returns `Lp/x3d1;->a`
- * when that service has no ad. This patch makes the method return that same value for "now" and "fetch" before
- * any request is sent. "clear" is left alone so Spotify can still empty its slots.
+ * Every ad slot request goes through one static method, the "dispatcher". Its callers pass a slot (an id such as
+ * "preroll" or "app-open") and an action ("now", "fetch" or "clear"). It builds a job that sends the request to
+ * Spotify's native ad service, and returns a shared "no ad" value when that service has no ad. This patch makes
+ * the method return that same value for "now" and "fetch" before any request is sent. "clear" is left alone so
+ * Spotify can still empty its slots.
  *
- * These class names are obfuscated and specific to this build. The patch checks the shape of each class it relies
- * on and throws a PatchException with the name of the one that changed, instead of patching something else.
- * It has not been built or run on a device; see AD_SLOTS.md.
+ * These class names are obfuscated and change with every Spotify build, so each supported build has its own
+ * [AdSlotNames]. The patch picks the one whose dispatcher matches, checks the shape of every class it relies on,
+ * and throws a PatchException naming the one that changed, instead of patching something else.
+ * Neither build has been run on a device; see AD_SLOTS.md.
  */
-private const val DISPATCHER = "Lp/e5d1;"
-private const val SLOT = "Lp/hx0;"
-private const val ACTION = "Lp/v3d1;"
-private const val NO_AD = "Lp/x3d1;"
-private const val REQUEST_JOB = "Lp/kdr0;"
+private class AdSlotNames(
+    val version: String,
+    val dispatcher: String,
+    val slot: String,
+    val action: String,
+    val noAd: String,
+    val requestJob: String,
+    val continuation: String,
+) {
+    val parameters get() = listOf(dispatcher, slot, action, "Ljava/util/Map;", continuation, "I")
+}
+
+private val SUPPORTED_BUILDS = listOf(
+    AdSlotNames("9.2.4.2644", "Lp/e5d1;", "Lp/hx0;", "Lp/v3d1;", "Lp/x3d1;", "Lp/kdr0;", "Lp/gnn;"),
+    AdSlotNames("9.2.8.2982", "Lp/zze1;", "Lp/jx0;", "Lp/rye1;", "Lp/tye1;", "Lp/pre1;", "Lp/j5o;"),
+)
+
+/** This patch's own compatibility, so adding a build here does not claim it for the other patches. */
+private val adSlotsCompatibility = Compatibility(
+    name = "Spotify",
+    packageName = "com.spotify.music",
+    apkFileType = ApkFileType.APKM,
+    appIconColor = 0x1DB954,
+    targets = listOf(
+        AppTarget(
+            version = "9.2.4.2644",
+            versionCodes = mapOf(SupportedAbi.ARM64_V8A to 148916300),
+            isExperimental = false,
+        ),
+        AppTarget(version = "9.2.8.2982", isExperimental = true),
+    ),
+)
+
 private const val EXTENSION_AD_SLOTS = "Lapp/spicetify/extension/spotify/ads/AdSlots;"
+private const val SUPPORTED = "Use Spotify 9.2.4.2644 or 9.2.8.2982."
 
 @Suppress("unused")
 val adSlotsPatch = bytecodePatch(
@@ -40,66 +73,79 @@ val adSlotsPatch = bytecodePatch(
         "when no ad is returned. Turn it off in Spicetify settings if playback misbehaves.",
     default = false,
 ) {
-    compatibleWith(spotifyCompatibility)
+    compatibleWith(adSlotsCompatibility)
     dependsOn(settingsPatch)
 
     execute {
+        // The build is the one whose dispatcher method exists with exactly the expected signature.
+        val names = SUPPORTED_BUILDS.firstOrNull { build ->
+            classDefByOrNull(build.dispatcher)?.methods?.any {
+                it.name == "a"
+                    && AccessFlags.STATIC.isSet(it.accessFlags)
+                    && it.returnType == "Ljava/lang/Object;"
+                    && it.parameterTypes == build.parameters
+            } == true
+        } ?: throw PatchException("Spotify ad slot dispatcher was not found. $SUPPORTED")
+
+        val dispatcher = names.dispatcher
+        val slot = names.slot
+        val action = names.action
+        val noAd = names.noAd
+        val requestJob = names.requestJob
+
         fun requireClass(type: String) = classDefByOrNull(type)
-            ?: throw PatchException("Spotify ad slot code changed: missing $type. Use the verified Spotify 9.2.4.2644 APK.")
+            ?: throw PatchException("Spotify ad slot code changed: missing $type. $SUPPORTED")
 
         fun requireStringField(type: String, name: String) {
             val found = requireClass(type).fields.any { it.name == name && it.type == "Ljava/lang/String;" }
             if (!found) throw PatchException("Spotify ad slot code changed: $type has no String field $name.")
         }
 
-        requireStringField(SLOT, "a")      // slot id, for example "preroll"
-        requireStringField(ACTION, "a")    // action value: "now", "fetch" or "clear"
-        requireClass(REQUEST_JOB)
-        requireClass(NO_AD).fields.singleOrNull {
-            it.name == "a" && it.type == NO_AD && AccessFlags.STATIC.isSet(it.accessFlags)
-        } ?: throw PatchException("Spotify ad slot code changed: $NO_AD has no static field a.")
+        requireStringField(slot, "a")      // slot id, for example "preroll"
+        requireStringField(action, "a")    // action value: "now", "fetch" or "clear"
+        requireClass(requestJob)
+        requireClass(noAd).fields.singleOrNull {
+            it.name == "a" && it.type == noAd && AccessFlags.STATIC.isSet(it.accessFlags)
+        } ?: throw PatchException("Spotify ad slot code changed: $noAd has no static field a.")
 
-        val method = mutableClassDefBy(DISPATCHER).methods.singleOrNull {
-            it.name == "a"
-                && AccessFlags.STATIC.isSet(it.accessFlags)
-                && it.returnType == "Ljava/lang/Object;"
-                && it.parameterTypes == listOf(DISPATCHER, SLOT, ACTION, "Ljava/util/Map;", "Lp/gnn;", "I")
-        } ?: throw PatchException("Expected the ad slot dispatcher $DISPATCHER->a. Use the verified Spotify 9.2.4.2644 APK.")
+        val method = mutableClassDefBy(dispatcher).methods.single {
+            it.name == "a" && it.parameterTypes == names.parameters
+        }
 
         val implementation = method.implementation
-            ?: throw PatchException("$DISPATCHER->a has no code.")
+            ?: throw PatchException("$dispatcher->a has no code.")
         val instructions = implementation.instructions.toList()
 
         // The dispatcher fills in default arguments, then starts the request job. Both are present only in the
         // method this patch was written for.
         val strings = instructions.mapNotNull { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string }
         val types = instructions.mapNotNull { ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type }
-        if ("sponsored_context_switch" !in strings || REQUEST_JOB !in types) {
-            throw PatchException("$DISPATCHER->a no longer builds the ad slot request job.")
+        if ("sponsored_context_switch" !in strings || requestJob !in types) {
+            throw PatchException("$dispatcher->a no longer builds the ad slot request job.")
         }
 
         val first = method.getInstruction(0)
         if (first.opcode != Opcode.AND_INT_LIT8) {
-            throw PatchException("$DISPATCHER->a no longer starts by applying default arguments.")
+            throw PatchException("$dispatcher->a no longer starts by applying default arguments.")
         }
         // The hook writes v0 and v1 before the original code runs, so they must be locals, not parameters.
         val parameterRegisters = method.parameterTypes.fold(0) { count, type ->
             count + if (type == "J" || type == "D") 2 else 1
         }
         if (implementation.registerCount < parameterRegisters + 2) {
-            throw PatchException("$DISPATCHER->a has no free registers for its hook.")
+            throw PatchException("$dispatcher->a has no free registers for its hook.")
         }
 
         // p1 is the slot and p2 the action. A null for either runs Spotify's code unchanged.
         method.addInstructionsWithLabels(0, """
             if-eqz p1, :proceed
             if-eqz p2, :proceed
-            iget-object v0, p1, $SLOT->a:Ljava/lang/String;
-            iget-object v1, p2, $ACTION->a:Ljava/lang/String;
+            iget-object v0, p1, $slot->a:Ljava/lang/String;
+            iget-object v1, p2, $action->a:Ljava/lang/String;
             invoke-static {v0, v1}, $EXTENSION_AD_SLOTS->suppress(Ljava/lang/String;Ljava/lang/String;)Z
             move-result v0
             if-eqz v0, :proceed
-            sget-object v0, $NO_AD->a:$NO_AD
+            sget-object v0, $noAd->a:$noAd
             return-object v0
         """.trimIndent(), ExternalLabel("proceed", first))
 

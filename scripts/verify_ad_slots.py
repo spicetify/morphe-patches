@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that the classes the "Block ad slot requests" patch relies on look the way the patch expects.
 
-Usage:  python3 -I scripts/verify_ad_slots.py DIR
+Usage:  python3 -I scripts/verify_ad_slots.py DIR VERSION   (VERSION is 9.2.4.2644 or 9.2.8.2982)
 
 DIR holds the classes*.dex files of the stock Spotify 9.2.4.2644 base.apk (unzip base.apk, or unzip the .apkm and
 then base.apk). Needs `pip install androguard`. This mirrors the structural checks in AdSlotsPatch.kt, so run it
@@ -17,8 +17,12 @@ from loguru import logger
 logger.remove()
 from androguard.core.dex import DEX  # noqa: E402  (androguard logs through loguru, so silence it first)
 
-DISPATCHER, SLOT, ACTION, NO_AD, RESULT, JOB = "Lp/e5d1;", "Lp/hx0;", "Lp/v3d1;", "Lp/x3d1;", "Lp/y3d1;", "Lp/kdr0;"
-EXPECTED_PARAMS = [DISPATCHER, SLOT, ACTION, "Ljava/util/Map;", "Lp/gnn;", "I"]
+# Per build: dispatcher, slot, action, no-ad value, result interface callers cast to, request job, continuation type.
+BUILDS = {
+    "9.2.4.2644": ("Lp/e5d1;", "Lp/hx0;", "Lp/v3d1;", "Lp/x3d1;", "Lp/y3d1;", "Lp/kdr0;", "Lp/gnn;"),
+    "9.2.8.2982": ("Lp/zze1;", "Lp/jx0;", "Lp/rye1;", "Lp/tye1;", "Lp/uye1;", "Lp/pre1;", "Lp/j5o;"),
+}
+DISPATCHER = SLOT = ACTION = NO_AD = RESULT = JOB = EXPECTED_PARAMS = None
 EXPECTED_ACTIONS = {"now", "fetch", "clear", "clear_all"}
 failures = []
 
@@ -35,7 +39,10 @@ def params_of(descriptor):
     return inner.split()
 
 
-def main(directory):
+def main(directory, version):
+    global DISPATCHER, SLOT, ACTION, NO_AD, RESULT, JOB, EXPECTED_PARAMS
+    DISPATCHER, SLOT, ACTION, NO_AD, RESULT, JOB, continuation = BUILDS[version]
+    EXPECTED_PARAMS = [DISPATCHER, SLOT, ACTION, "Ljava/util/Map;", continuation, "I"]
     files = sorted(glob.glob(os.path.join(directory, "classes*.dex")))
     if not files:
         sys.exit("No classes*.dex files in " + directory)
@@ -97,13 +104,14 @@ def main(directory):
           "has at least two local registers for the hook (registers=%d, parameters=%d)"
           % (code.get_registers_size(), code.get_ins_size()))
 
-    # The request job must be able to return the no-ad value, which is what the hook returns.
+    # The request job must be able to return the no-ad value, which is what the hook returns. In 9.2.4.2644 that is
+    # the job's method g; in 9.2.8.2982 the job is a shared coroutine class, so any of its methods may do it.
     returns_no_ad = False
     for m in only(JOB).get_methods():
-        if m.get_name() == "g" and m.get_code():
-            returns_no_ad = any(i.get_name() == "sget-object" and i.get_output().endswith(NO_AD + "->a " + NO_AD)
+        if (version != "9.2.4.2644" or m.get_name() == "g") and m.get_code():
+            returns_no_ad = returns_no_ad or any(i.get_name() == "sget-object" and i.get_output().endswith(NO_AD + "->a " + NO_AD)
                                 for i in m.get_code().get_bc().get_instructions())
-    check(returns_no_ad, "%s->g returns %s->a when no ad is prepared" % (JOB, NO_AD))
+    check(returns_no_ad, "%s returns %s->a when no ad is prepared" % (JOB, NO_AD))
 
     print()
     print("%d check(s) failed" % len(failures) if failures else "All checks passed")
@@ -111,6 +119,6 @@ def main(directory):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    sys.exit(main(sys.argv[1]))
+    if len(sys.argv) != 3 or sys.argv[2] not in BUILDS:
+        sys.exit(__doc__ + "\nVersions: " + ", ".join(BUILDS))
+    sys.exit(main(sys.argv[1], sys.argv[2]))
