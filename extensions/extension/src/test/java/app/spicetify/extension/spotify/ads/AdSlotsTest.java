@@ -52,4 +52,12 @@ public class AdSlotsTest {
         PatchSettings.setBlockAdSlotsEnabled(true);
         assertTrue(AdSlots.suppress("preroll", "fetch"));
     }
+
+    @Test public void alwaysOnVersionIgnoresTheSetting() {
+        PatchSettings.setBlockAdSlotsEnabled(false);
+        assertTrue(AdSlots.suppressAlways("preroll", "now"));
+        assertFalse(AdSlots.suppressAlways("preroll", "clear"));
+        assertFalse(AdSlots.suppressAlways("home-above-the-fold", "fetch"));
+        assertFalse(AdSlots.suppressAlways(null, "fetch"));
+    }
 }

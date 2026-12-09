@@ -92,3 +92,10 @@ The patch also recognises 9.2.8.2982, with its own class names:
 
 `python3 -I scripts/verify_ad_slots.py DIR 9.2.8.2982` passed all 19 structural checks on the dex files from that
 build. As on 9.2.4.2644, nothing has been run on a device, and the effect on audio ads is unknown.
+
+### Which patch to use
+
+- **Block ad slot requests** has the Spicetify settings switch and needs the Spicetify settings patch, which only
+  works on Spotify 9.2.4.2644. On 9.2.8.2982 it fails with "Spotify settings ABI changed".
+- **Block ad slot requests (no settings)** has no switch and is always on. It does not use the settings patch, so
+  it is the one to select on 9.2.8.2982. Select it on its own, not together with other Spicetify patches.

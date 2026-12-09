@@ -20,10 +20,19 @@ public final class AdSlots {
      * Before settings are initialized this returns false, so Spotify behaves as if the patch were not installed.
      */
     public static boolean suppress(String slot, String action) {
+        return shouldBlock(slot, action) && PatchSettings.blockAdSlotsEnabled();
+    }
+
+    /** Like {@link #suppress}, for the standalone patch, which has no settings switch and is always on. */
+    public static boolean suppressAlways(String slot, String action) {
+        return shouldBlock(slot, action);
+    }
+
+    private static boolean shouldBlock(String slot, String action) {
         if (slot == null || slot.isEmpty() || action == null) return false;
         if (!"now".equals(action) && !"fetch".equals(action)) return false;
         for (String blocked : BLOCKED_SLOTS) {
-            if (blocked.equals(slot)) return PatchSettings.blockAdSlotsEnabled();
+            if (blocked.equals(slot)) return true;
         }
         return false;
     }
