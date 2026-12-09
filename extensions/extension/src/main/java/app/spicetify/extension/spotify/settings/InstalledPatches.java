@@ -32,6 +32,10 @@ public final class InstalledPatches {
         return false;
     }
 
+    public static boolean blockAdSlots() {
+        return false;
+    }
+
     public static boolean extensions() {
         return false;
     }
